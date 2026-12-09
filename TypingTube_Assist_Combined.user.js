@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         TypingTube アシスト＋曲ID検索
 // @namespace    https://typing-tube.net/
-// @version      8.1.11
-// @description  チャット識別・フォロー、ユーザーのオンライン確認・ブロック関連機能・コメントリアクション表示切替・コメントメニュー・ライブリアクション・過去ランキング(公開日時付き)から検索・拡張プレイリスト・対戦ルームの欄の並べ替え・プレイ中のフォーカス・かな表示ガイド・個人練習の入力切替
+// @version      8.1.12
+// @description  チャット識別・フォロー、ユーザーのオンライン確認・ブロック関連機能・コメントリアクション表示切替・コメントメニュー・ライブリアクション・過去ランキング(公開日時付き)から検索・拡張プレイリスト・対戦ルームの欄の並べ替え・プレイ中のフォーカス・かな表示ガイド・個人練習の入力切替・ローマ字見本のフォント設定
 // @match        https://typing-tube.net/*
 // @match        https://www.typing-tube.net/*
 // @grant        GM_xmlhttpRequest
@@ -16,13 +16,357 @@
 // @updateURL    https://raw.githubusercontent.com/takesann55/typingtube-ranking-data/main/TypingTube_Assist_Combined.user.js
 // @downloadURL  https://raw.githubusercontent.com/takesann55/typingtube-ranking-data/main/TypingTube_Assist_Combined.user.js
 // @homepageURL  https://github.com/takesann55/typingtube-ranking-data
-// @run-at       document-idle
+// @run-at       document-start
 // ==/UserScript==
 
 (() => {
   'use strict';
+  if (window.top !== window) return;
+
+  const KEY = 'tt-roma-font-v1';
+  const STYLE_ID = 'tt-roma-font-style';
+  const HOST_ID = 'tt-roma-font-options';
+  const SKIP = 'data-tt-roma-nonlatin';
+  const FONTS = ['TypingTube標準', 'Consolas', 'Courier New', 'Cascadia Mono', 'Lucida Console', 'JetBrains Mono'];
+  const MODES = ['typing--game', 'typing-game', 'battle-play'];
+  const WORDS = ['vocabulary-typing--game', 'vocabulary-typing-game', 'vocabulary-battle-play'];
+  const PREVIEW = 'vocabulary-typing--mode-persistence';
+  const targets = (modes, names) => modes.flatMap(mode => names.map(name => `[data-${mode}-target~="${name}"]`));
+  const ROW = ['.typing-sub', ...targets(MODES, ['typingSub'])].join(', ');
+  const PART = targets(MODES, ['typedSub', 'untypedSub']).join(', ');
+  const GUIDE = [
+    ROW, PART,
+    ...targets(WORDS, ['romaTyped', 'romaRest']), ...targets([PREVIEW], ['previewRoma'])
+  ].join(', ');
+  const PROTECTED = [
+    '.typing-main', '.typing-lyric', '.tt-bp-kana-line', `[${SKIP}]`,
+    ...targets(MODES, ['typingMain', 'typedText', 'currentChar', 'untypedText', 'currentLyric', 'nextLyric']),
+    ...targets(WORDS, ['entryText', 'kanaTyped', 'kanaCurrent', 'kanaRest'])
+  ].join(', ');
+  const SCOPE = `:is(${GUIDE})`;
+  const EXCLUDE = `:is(${PROTECTED})`;
+  const SELECTOR = `:is(${SCOPE}, ${SCOPE} span):not(${EXCLUDE}, ${EXCLUDE} *)`;
+  const PAGE = [
+    ...[...MODES, ...WORDS, PREVIEW, 'battle-room', 'vocabulary-battle-room'].map(id => `[data-controller~="${id}"]`),
+    ...targets(MODES, ['modeSelect', 'practiceSelectPanel']), GUIDE
+  ].join(', ');
+  const NON_LATIN = /[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u;
+  const metric = (n, min, max) => Number.isFinite(n) && n >= min && n <= max ? n : null;
+  function normalize(value) {
+    return {
+      enabled: value?.enabled === true,
+      font: FONTS.includes(value?.font) ? value.font : 'Consolas',
+      uppercase: value?.uppercase === true,
+      size: metric(value?.size, 8, 96),
+      spacing: metric(value?.spacing, -3, 20)
+    };
+  }
+
+  function rules(config) {
+    if (!config.enabled) return '';
+    const list = [];
+    if (config.font !== FONTS[0]) {
+      list.push(`font-family: "${config.font}", monospace !important;`, 'font-variant-ligatures: none !important;');
+    }
+    if (config.uppercase) list.push('text-transform: uppercase !important;');
+    if (config.size !== null) list.push(`font-size: ${config.size}px !important;`);
+    if (config.spacing !== null) list.push(`letter-spacing: ${config.spacing}px !important;`);
+    return list.join('\n');
+  }
+
+  let config = normalize(GM_getValue(KEY, null));
+  let css = rules(config);
+  let page = null;
+  let ui = null;
+  let sheet = null;
+
+  function syncStyle() {
+    if (!document.head) return;
+    sheet = document.getElementById(STYLE_ID) || sheet;
+    if (!css) {
+      sheet?.remove();
+      return;
+    }
+    if (!sheet) {
+      sheet = document.createElement('style');
+      sheet.id = STYLE_ID;
+    }
+    const text = `${SELECTOR} {\n${css}\n}`;
+    if (sheet.textContent !== text) sheet.textContent = text;
+    if (sheet.parentNode !== document.head) document.head.append(sheet);
+  }
+
+  function checkLine(node) {
+    const row = node.closest(ROW);
+    if (!row && node.parentElement && node.matches(PART)) {
+      const parts = Array.from(node.parentElement.children).filter(el => el.matches(PART));
+      const skip = parts.some(el => NON_LATIN.test(el.textContent));
+      for (const part of parts) part.toggleAttribute(SKIP, skip);
+      return;
+    }
+    if (row && row !== node) node.removeAttribute(SKIP);
+    const line = row || node;
+    line.toggleAttribute(SKIP, NON_LATIN.test(line.textContent));
+  }
+
+  function scan(root) {
+    if (!css) return;
+    if (root.matches?.(GUIDE)) checkLine(root);
+    for (const node of root.querySelectorAll(GUIDE)) checkLine(node);
+  }
+
+  function apply(value) {
+    config = normalize(value);
+    const active = Boolean(css);
+    css = rules(config);
+    syncStyle();
+    if (css && !active) scan(document);
+    if (!css && active) {
+      for (const node of document.querySelectorAll(`[${SKIP}]`)) node.removeAttribute(SKIP);
+    }
+    ui?.render();
+  }
+
+  function buildOptions() {
+    const host = document.createElement('div');
+    host.id = HOST_ID;
+    host.setAttribute('data-turbo-temporary', '');
+    const root = host.attachShadow({ mode: 'open' });
+    root.innerHTML = `
+      <style id="tt-roma-font-ui">
+        :host { all: initial; position: fixed; z-index: 2147483030; bottom: max(12px, env(safe-area-inset-bottom)); right: max(12px, env(safe-area-inset-right)); color: #f6f5f4; color-scheme: dark; font: 14px/1.5 system-ui, sans-serif; }
+        * { box-sizing: border-box; }
+        [hidden] { display: none !important; }
+        button, select, input { color: inherit; font: inherit; }
+        button, select, input[type=number] { min-width: 0; border: 1px solid #504e56; border-radius: 7px; padding: 6px 9px; background: #242429; }
+        button, select, input[type=checkbox] { cursor: pointer; }
+        button:hover { border-color: #fc9b49; background: #34333a; }
+        :focus-visible { outline: 2px solid #ffa250; outline-offset: 2px; }
+        #toggle { display: flex; align-items: center; gap: 7px; margin-left: auto; box-shadow: 0 2px 8px #0003; font-size: 13px; font-weight: 600; }
+        #toggle b { font: 700 16px/1.2 Consolas, monospace; color: #ffab66; }
+        #toggle[data-active]::after { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #ff963c; }
+        #panel { position: absolute; right: 0; bottom: calc(100% + 8px); width: min(350px, calc(100vw - 24px)); max-height: calc(100dvh - 78px); overflow: auto; overscroll-behavior: contain; padding: 16px; border-radius: 13px; background: #19191e; border: 1px solid #48474e; box-shadow: 0 10px 35px #0006; }
+        header, footer, .on { display: flex; gap: 8px; align-items: center; }
+        header, footer { justify-content: space-between; }
+        header strong { font-size: 16px; }
+        #close { font: 20px/1 system-ui; padding: 3px 6px; background: transparent; border-color: transparent; }
+        .on { margin: 11px 0; cursor: pointer; font-weight: 600; }
+        #enable { width: 17px; height: 17px; margin: 0; accent-color: #ff963c; }
+        fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+        fieldset:disabled { opacity: .55; }
+        fieldset label { display: grid; gap: 4px; font-size: 13px; }
+        select, input[type=number] { width: 100%; background: #111115; }
+        .metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 11px; }
+        small, #status { color: #bdbbc4; font-size: 12px; }
+        small { display: block; margin: 7px 0 11px; }
+        #sample { padding: 12px 10px; background: #101014; border-radius: 8px; white-space: nowrap; overflow: auto; font: 18px/1.5 sans-serif; }
+        #sample span { color: #ffad70; }
+        footer { margin-top: 12px; }
+        footer button { font-size: 12px; }
+        #status[data-error] { color: #ffae9e; }
+        @media (max-width: 550px) { #toggle span { display: none; } }
+      </style>
+      <button type="button" id="toggle" aria-label="見本フォント" title="見本フォント" aria-controls="panel" aria-expanded="false" aria-haspopup="dialog"><b>Aa</b><span>見本フォント</span></button>
+      <section id="panel" role="dialog" aria-labelledby="heading" hidden>
+        <header><strong id="heading">ローマ字の見本フォント</strong><button type="button" id="close" aria-label="閉じる">×</button></header>
+        <label class="on"><input id="enable" type="checkbox">フォント設定を有効にする</label>
+        <fieldset id="fields">
+          <label>フォント<select id="font"></select></label>
+          <div class="metrics">
+            <label>文字サイズ (px)<input id="size" type="number" placeholder="標準" min="8" max="96" step="0.1"></label>
+            <label>文字間隔 (px)<input id="spacing" type="number" placeholder="標準" min="-3" max="20" step="0.1"></label>
+          </div>
+        </fieldset>
+        <small>空欄はサイトの設定を使います。未インストールのフォントは、別の等幅フォントで表示します。</small>
+        <div id="sample" aria-label="表示サンプル"><span>typing</span>Tube iIl1 Wm0</div>
+        <small>ローマ字の補助行と単語帳の入力見本に適用。大文字にしても、入力判定は変わりません。</small>
+        <footer><button type="button" id="reset">初期設定に戻す</button><span id="status" role="status">変更は自動保存</span></footer>
+      </section>`;
+    const byId = id => root.getElementById(id);
+    const toggle = byId('toggle'), panel = byId('panel'), enable = byId('enable');
+    const font = byId('font'), size = byId('size'), spacing = byId('spacing'), status = byId('status');
+    for (const upper of [false, true]) {
+      const group = document.createElement('optgroup');
+      group.label = upper ? '大文字' : '通常';
+      for (const name of FONTS) {
+        const option = document.createElement('option');
+        option.value = name + (upper ? '|upper' : '');
+        option.textContent = name + (upper ? '（大文字）' : '');
+        group.append(option);
+      }
+      font.append(group);
+    }
+
+    function render() {
+      toggle.toggleAttribute('data-active', Boolean(css));
+      enable.checked = config.enabled;
+      byId('fields').disabled = !config.enabled;
+      font.value = config.font + (config.uppercase ? '|upper' : '');
+      for (const input of [size, spacing]) {
+        const value = config[input.id];
+        if (value !== input.valueAsNumber) input.value = value ?? '';
+      }
+      byId('sample').style.cssText = css;
+    }
+    function save(value) {
+      const next = normalize(value);
+      try {
+        GM_setValue(KEY, next);
+        status.removeAttribute('data-error');
+        status.textContent = '保存しました';
+      } catch {
+        render();
+        status.setAttribute('data-error', '');
+        status.textContent = '保存できませんでした';
+        return;
+      }
+      apply(next);
+    }
+    function change() {
+      const [name, upper] = font.value.split('|');
+      save({ ...config, enabled: enable.checked, font: name, uppercase: upper === 'upper' });
+    }
+    function close(restore = false) {
+      panel.hidden = true;
+      toggle.setAttribute('aria-expanded', 'false');
+      if (restore) toggle.focus({ preventScroll: true });
+    }
+    toggle.addEventListener('click', () => {
+      if (!panel.hidden) return close();
+      panel.hidden = false;
+      toggle.setAttribute('aria-expanded', 'true');
+      enable.focus({ preventScroll: true });
+    });
+    byId('close').addEventListener('click', () => close(true));
+    byId('reset').addEventListener('click', () => save(null));
+    enable.addEventListener('change', change);
+    font.addEventListener('change', change);
+    for (const input of [size, spacing]) {
+      input.addEventListener('input', () => {
+        if (!input.validity.valid) return;
+        save({ ...config, [input.id]: input.valueAsNumber });
+      });
+      input.addEventListener('change', () => {
+        if (!input.reportValidity()) render();
+      });
+    }
+    root.addEventListener('keydown', event => {
+      event.stopPropagation();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        close(true);
+      } else if (event.key === 'Enter' && (event.target === size || event.target === spacing)) {
+        event.preventDefault();
+        event.target.blur();
+      }
+    });
+    document.addEventListener('pointerdown', event => {
+      if (!panel.hidden && !event.composedPath().includes(host)) close();
+    }, true);
+    render();
+    return { host, render, close };
+  }
+
+  function mount() {
+    if (!document.body) return;
+    if (!page?.isConnected || !page.matches(PAGE)) page = document.querySelector(PAGE);
+    if (!page) {
+      ui?.close();
+      ui?.host.remove();
+      return;
+    }
+    ui ||= buildOptions();
+    const stale = document.getElementById(HOST_ID);
+    if (stale && stale !== ui.host) stale.remove();
+    if (!ui.host.isConnected) document.body.append(ui.host);
+  }
+
+  function refresh() {
+    syncStyle();
+    if (!css) {
+      for (const node of document.querySelectorAll(`[${SKIP}]`)) node.removeAttribute(SKIP);
+    } else scan(document);
+    mount();
+  }
+
+  function start() {
+    const installed = 'data-tt-roma-font-installed';
+    if (document.documentElement.hasAttribute(installed)) return;
+    document.documentElement.setAttribute(installed, '');
+    syncStyle();
+    let cachePending = false;
+    const observer = new MutationObserver(records => {
+      if (css && (!sheet?.isConnected || sheet.parentNode !== document.head)) syncStyle();
+      if (cachePending) return;
+      const changed = new Set();
+      let remount = page && (!page.isConnected || !ui?.host.isConnected);
+      for (const record of records) {
+        const node = record.target.nodeType === 1 ? record.target : record.target.parentElement;
+        if (!node || node === sheet || node === document.head) continue;
+        if (css) {
+          const guide = node.closest(GUIDE);
+          if (guide) changed.add(guide.closest(ROW) || guide);
+        }
+        if (record.type === 'attributes') {
+          if (node === page || (!page && node.matches(PAGE))) remount = true;
+          if (css && node.matches(GUIDE)) changed.add(node);
+          continue;
+        }
+        for (const child of record.addedNodes) {
+          if (child.nodeType !== 1 || child === ui?.host || child === sheet) continue;
+          if (!page && (child.matches(PAGE) || child.querySelector(PAGE))) remount = true;
+          if (css) scan(child);
+        }
+      }
+      for (const node of changed) if (node.isConnected) checkLine(node);
+      if (remount) mount();
+    });
+    observer.observe(document, {
+      childList: true, characterData: true, subtree: true, attributes: true,
+      attributeFilter: ['data-controller', ...[...MODES, ...WORDS, PREVIEW].map(mode => `data-${mode}-target`)]
+    });
+    const resume = () => {
+      cachePending = false;
+      refresh();
+    };
+    document.addEventListener('turbo:before-cache', () => {
+      cachePending = true;
+      ui?.close();
+      ui?.host.remove();
+      page = null;
+      for (const node of document.querySelectorAll(`[${SKIP}]`)) node.removeAttribute(SKIP);
+    });
+    for (const event of ['turbo:render', 'turbo:load']) document.addEventListener(event, resume);
+    window.addEventListener('pageshow', () => {
+      apply(GM_getValue(KEY, null));
+      resume();
+    });
+    GM_addValueChangeListener(KEY, (_key, _old, value, remote) => {
+      if (remote) apply(value);
+    });
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', resume, { once: true });
+    else resume();
+  }
+
+  if (document.documentElement) start();
+  else {
+    const wait = new MutationObserver(() => {
+      if (!document.documentElement) return;
+      wait.disconnect();
+      start();
+    });
+    wait.observe(document, { childList: true });
+  }
+})();
+
+((start) => {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+  else start();
+})(function startTypingTubeAssist() {
+(() => {
+  'use strict';
   if (window.top !== window || document.documentElement.hasAttribute('data-tt-extended-playlist')) return;
-  document.documentElement.setAttribute('data-tt-extended-playlist', '8.1.11');
+  document.documentElement.setAttribute('data-tt-extended-playlist', '8.1.12');
 
   const KEY = 'tt-extended-playlist-v1';
   const HISTORY_KEY = 'tt-extended-playlist-proposal-history-v1';
@@ -5192,4 +5536,4 @@ void(async()=>{
   for (const event of ['turbo:before-visit', 'turbo:before-cache']) document.addEventListener(event, release);
   for (const event of ['blur', 'pagehide']) window.addEventListener(event, release);
 })();
-
+});

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TypingTube アシスト
 // @namespace    https://typing-tube.net/
-// @version      8.1.15
+// @version      8.1.16
 // @description  チャットユーザー識別・フォロー、ブロックユーザーのオンライン確認・・コメントリアクション表示切替・ライブリアクション一括送信・過去ランキングから検索・拡張プレイリストの追加・プレイ中のフォーカス・tabキーでかな入力に切り替え・等横幅フォント設定・リプレイと対戦
 // @match        https://typing-tube.net/*
 // @match        https://www.typing-tube.net/*
@@ -52,11 +52,7 @@
   ].join(', ');
   const SCOPE = `:is(${GUIDE}, [${MAIN_ACTIVE}] :is(${MAIN}))`;
   const EXCLUDE = `:is(${PROTECTED})`;
-  const SELECTOR = `:is(${SCOPE}, ${SCOPE} span):not(${EXCLUDE}, ${EXCLUDE} *)`;
-  const PAGE = [
-    ...[...MODES, ...WORDS, PREVIEW, 'battle-room', 'vocabulary-battle-room'].map(id => `[data-controller~="${id}"]`),
-    ...targets(MODES, ['modeSelect', 'practiceSelectPanel']), GUIDE
-  ].join(', ');
+  const SELECTOR = `.tt-ghost-roma, .tt-ghost-roma span, :is(${SCOPE}, ${SCOPE} span):not(${EXCLUDE}, ${EXCLUDE} *)`;
   const NON_LATIN = /[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u;
   const metric = (n, min, max) => Number.isFinite(n) && n >= min && n <= max ? n : null;
   function normalize(value) {
@@ -83,8 +79,10 @@
 
   let config = normalize(GM_getValue(KEY, null));
   let css = rules(config);
-  let page = null;
-  let ui = null;
+  const options = new Map();
+  const tabPane = '[data-typing--settings-target~="tabContent"][data-tab], [data-typing-settings-target~="tabContent"][data-tab]';
+  const tabButton = '[data-typing--settings-tab-param],[data-typing-settings-tab-param]';
+  const tabWatch = tabPane + ',' + tabButton;
   let sheet = null;
 
   function syncMode(root) {
@@ -163,17 +161,17 @@
     if (!css && active) {
       clearMarkers();
     }
-    ui?.render();
+    for (const ui of options.values()) ui.render();
   }
 
   function buildOptions() {
     const host = document.createElement('div');
-    host.id = HOST_ID;
+    host.className = HOST_ID;
     host.setAttribute('data-turbo-temporary', '');
     const root = host.attachShadow({ mode: 'open' });
     root.innerHTML = `
       <style id="tt-roma-font-ui">
-        :host { all: initial; position: fixed; z-index: 2147483030; bottom: max(12px, env(safe-area-inset-bottom)); right: max(12px, env(safe-area-inset-right)); color: #f6f5f4; color-scheme: dark; font: 14px/1.5 system-ui, sans-serif; }
+        :host { all: initial; display: block; margin: 0 0 10px; color: #f6f5f4; color-scheme: dark; font: 14px/1.5 system-ui, sans-serif; }
         * { box-sizing: border-box; }
         [hidden] { display: none !important; }
         button, select, input { color: inherit; font: inherit; }
@@ -181,10 +179,10 @@
         button, select, input[type=checkbox] { cursor: pointer; }
         button:hover { border-color: #fc9b49; background: #34333a; }
         :focus-visible { outline: 2px solid #ffa250; outline-offset: 2px; }
-        #toggle { display: flex; align-items: center; gap: 7px; margin-left: auto; box-shadow: 0 2px 8px #0003; font-size: 13px; font-weight: 600; }
+        #toggle { display: flex; align-items: center; gap: 7px; margin: 0; box-shadow: 0 2px 8px #0003; font-size: 13px; font-weight: 600; }
         #toggle b { font: 700 16px/1.2 Consolas, monospace; color: #ffab66; }
         #toggle[data-active]::after { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #ff963c; }
-        #panel { position: absolute; right: 0; bottom: calc(100% + 8px); width: min(350px, calc(100vw - 24px)); max-height: calc(100dvh - 78px); overflow: auto; overscroll-behavior: contain; padding: 16px; border-radius: 13px; background: #19191e; border: 1px solid #48474e; box-shadow: 0 10px 35px #0006; }
+        #panel { position: static; margin-top: 6px; width: min(100%, 32rem); padding: 16px; border-radius: 13px; background: #19191e; border: 1px solid #48474e; box-shadow: 0 10px 35px #0006; }
         header, footer, .on { display: flex; gap: 8px; align-items: center; }
         header, footer { justify-content: space-between; }
         header strong { font-size: 16px; }
@@ -203,10 +201,10 @@
         footer { margin-top: 12px; }
         footer button { font-size: 12px; }
         #status[data-error] { color: #ffae9e; }
-        @media (max-width: 550px) { #toggle span { display: none; } }
+
       </style>
-      <button type="button" id="toggle" aria-label="見本フォント" title="見本フォント" aria-controls="panel" aria-expanded="false" aria-haspopup="dialog"><b>Aa</b><span>見本フォント</span></button>
-      <section id="panel" role="dialog" aria-labelledby="heading" hidden>
+      <button type="button" id="toggle" aria-label="見本フォント" title="見本フォント" aria-controls="panel" aria-expanded="false"><b>Aa</b><span>見本フォント</span></button>
+      <section id="panel" role="region" aria-labelledby="heading" hidden>
         <header><strong id="heading">ローマ字の見本フォント</strong><button type="button" id="close" aria-label="閉じる">×</button></header>
         <label class="on"><input id="enable" type="checkbox">フォント設定を有効にする</label>
         <fieldset id="fields">
@@ -299,25 +297,28 @@
         event.target.blur();
       }
     });
-    document.addEventListener('pointerdown', event => {
-      if (!panel.hidden && !event.composedPath().includes(host)) close();
-    }, true);
+
     render();
     return { host, render, close };
   }
 
   function mount() {
-    if (!document.body) return;
-    if (!page?.isConnected || !page.matches(PAGE)) page = document.querySelector(PAGE);
-    if (!page) {
-      ui?.close();
-      ui?.host.remove();
-      return;
+    for (const [pane, ui] of options) {
+      if (!pane.isConnected || !pane.matches(tabPane)) { ui.host.remove(); options.delete(pane); }
     }
-    ui ||= buildOptions();
-    const stale = document.getElementById(HOST_ID);
-    if (stale && stale !== ui.host) stale.remove();
-    if (!ui.host.isConnected) document.body.append(ui.host);
+    for (const pane of document.querySelectorAll(tabPane)) {
+      const owner = pane.closest('.settings-panel,.settings-overlay,[data-controller~="typing--settings"],[data-controller~="typing-settings"]');
+      const key = pane.dataset.tab;
+      const named = owner && [...owner.querySelectorAll(tabButton)].some(b =>
+        (b.getAttribute('data-typing--settings-tab-param') || b.getAttribute('data-typing-settings-tab-param')) === key &&
+        /^(その他|other|others|miscellaneous)$/i.test(b.textContent.trim()));
+      if (!named && !/^(others?|misc)([_-]settings)?$/i.test(key) && !pane.querySelector('[data-setting="adjustScrollOnStart"],[data-setting="manualRankingSubmit"]')) {
+        options.get(pane)?.host.remove(); options.delete(pane); continue;
+      }
+      let ui = options.get(pane);
+      if (!ui) { ui = buildOptions(); options.set(pane,ui); }
+      if (pane.firstElementChild !== ui.host) pane.prepend(ui.host);
+    }
   }
 
   function clearMarkers() {
@@ -345,7 +346,7 @@
       if (css && (!sheet?.isConnected || sheet.parentNode !== document.head)) syncStyle();
       if (cachePending) return;
       const changed = new Set(), players = new Set();
-      let remount = page && (!page.isConnected || !ui?.host.isConnected);
+      let remount = false;
       for (const record of records) {
         const node = record.target.nodeType === 1 ? record.target : record.target.parentElement;
         if (!node || node === sheet || node === document.head) continue;
@@ -358,15 +359,16 @@
           }
         }
         if (record.type === 'attributes') {
-          if (node === page || (!page && node.matches(PAGE))) remount = true;
+          if (node.matches(tabWatch) || options.has(node)) remount = true;
           if (css && node.matches(GUIDE)) changed.add(node);
           if (node.matches(PLAYER) && css) players.add(node);
           else if (node.hasAttribute(MAIN_ACTIVE)) node.removeAttribute(MAIN_ACTIVE);
           continue;
         }
+        if (node.matches(tabPane) || [...record.removedNodes].some(el => el.nodeType === 1 && (el.matches(tabWatch) || el.querySelector(tabWatch)))) remount = true;
         for (const child of record.addedNodes) {
-          if (child.nodeType !== 1 || child === ui?.host || child === sheet) continue;
-          if (!page && (child.matches(PAGE) || child.querySelector(PAGE))) remount = true;
+          if (child.nodeType !== 1 || child.classList.contains(HOST_ID) || child === sheet) continue;
+          if (child.matches(tabWatch) || child.querySelector(tabWatch)) remount = true;
           if (css) {
             scan(child, players);
             if (child.matches(DISPLAY) || child.querySelector(DISPLAY)) {
@@ -382,7 +384,7 @@
     });
     observer.observe(document, {
       childList: true, characterData: true, subtree: true, attributes: true,
-      attributeFilter: ['data-controller', ...[...MODES, ...WORDS, PREVIEW].map(mode => `data-${mode}-target`)]
+      attributeFilter: ['data-tab','data-typing--settings-target','data-typing-settings-target','data-controller', ...[...MODES, ...WORDS, PREVIEW].map(mode => `data-${mode}-target`)]
     });
     const resume = () => {
       cachePending = false;
@@ -390,9 +392,8 @@
     };
     document.addEventListener('turbo:before-cache', () => {
       cachePending = true;
-      ui?.close();
-      ui?.host.remove();
-      page = null;
+      for (const ui of options.values()) { ui.close(); ui.host.remove(); }
+      options.clear();
       clearMarkers();
     });
     document.addEventListener('click', event => {
@@ -434,7 +435,7 @@
 (() => {
   'use strict';
   if (window.top !== window || document.documentElement.hasAttribute('data-tt-extended-playlist')) return;
-  document.documentElement.setAttribute('data-tt-extended-playlist', '8.1.15');
+  document.documentElement.setAttribute('data-tt-extended-playlist', '8.1.16');
 
   const KEY = 'tt-extended-playlist-v1';
   const HISTORY_KEY = 'tt-extended-playlist-proposal-history-v1';
@@ -5649,6 +5650,71 @@ void(async()=>{
     return u.href;
   }
 
+  function numberIn(value) {
+    const m=String(value??'').replace(/,/g,'').match(/-?\d+(?:\.\d+)?/);
+    return m ? m[0] : null;
+  }
+  function metrics(row) {
+    const leaves=[];
+    function walk(n) {
+      if(n.nodeType===3){if(n.textContent.trim()) leaves.push(n.textContent.trim()); return;}
+      if(n.nodeType!==1 || n.matches('a[href*="/movie/show/"],a[href*="/play/"],a[href*="/user/"],script,style,.ranking-name,.ranking-pos,[class*="title"],[class*="thumbnail"],.play-history-actions,form,button')) return;
+      for(const ch of n.childNodes) walk(ch);
+    }
+    walk(row);
+    const detail=leaves.join(' ').replace(/,/g,'');
+    const field=(selectors,pattern)=>{
+      for (const el of [row,...row.querySelectorAll(selectors)]) {
+        for (const [key,value] of Object.entries(el.dataset||{})) if(pattern.test(key) && numberIn(value)!==null) return numberIn(value);
+        if(el!==row){
+          const icon=el.tagName==='I'||el.tagName==='SVG';
+          const value=numberIn(text(el)) ?? numberIn(el.getAttribute('title')) ?? numberIn(el.getAttribute('aria-label'));
+          if(value!==null) return value;
+          if(icon){const sibling=el.nextSibling?.textContent?.trim().match(/^[\s:：]*(\d+(?:\.\d+)?)/); if(sibling) return sibling[1];}
+        }
+      }
+      return null;
+    };
+    const pref=detail.match(/(?:^|\s)(\d+(?:\.\d+)?)\s*(?:点\s*)?(?=\s+\d+(?:\.\d+)?\s*%)/);
+    const speed=detail.match(/(\d+(?:\.\d+)?)\s*打\s*[／/]\s*(分|秒)/);
+    const time=row.querySelector('time');
+    const date=detail.match(/\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?(?:[ T]+\d{1,2}:\d{2}(?::\d{2})?)?/);
+    return {
+      score:field('.ranking-score,[data-score],.bi-trophy,.bi-trophy-fill,[title="スコア"]',/^score$/i)??pref?.[1],
+      correct:field('[data-correct-count],.correct-count,[title="正打数"],[aria-label="正打数"]',/^(correctCount|totalCorrect)$/i)??detail.match(/正打数?\s*[:：]?\s*(\d+)/)?.[1],
+      combo:field('[data-max-combo],[title="コンボ"],[title="最大コンボ"],.max-combo',/^maxCombo$/i),
+      miss:field('[data-miss-count],.miss-count,.bi-x-circle,.bi-x-circle-fill,[title="ミス数"],[title="ミス"]',/^missCount$/i)??detail.match(/ミス数?\s*[:：]?\s*(\d+)/)?.[1],
+      accuracy:field('[data-accuracy],.accuracy,[title="正打率"]',/^accuracy$/i)??detail.match(/正打率\s*[:：]?\s*(\d+(?:\.\d+)?)\s*%/)?.[1],
+      speed:speed?speed[1]+'打/'+speed[2]:null,
+      when:date?.[0]??stamp(time?.getAttribute('datetime'))
+    };
+  }
+  function stamp(value){
+    if(!value)return '';
+    const s=String(value),d=new Date(s);
+    if(/[TZ]|[+-]\d\d:\d\d$/.test(s)&&Number.isFinite(d.valueOf()))
+      return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(d);
+    return s.match(/\d{4}[-/.]\d{1,2}[-/.]\d{1,2}(?: +\d{1,2}:\d{2})?/)?.[0]||'';
+  }
+  function labelFor(item){
+    const m=item.stats, v=(x,s)=>x==null||x===''?'—':x+s;
+    return [item.mine?'':item.name||'名前不明',v(m.score,'点'),'正打 '+v(m.correct,''),'最大コンボ '+v(m.combo,''),'ミス '+v(m.miss,''),v(m.accuracy,'%'),m.speed||'速度 —',m.when||'日時 —'].filter(Boolean).join(' ｜ ');
+  }
+  function enrich(item,track){
+    const m=track.meta, stats=item.stats;
+    if(!item.mine && m.user_name) item.name=m.user_name;
+    const ok=track.events.reduce((sum,e)=>sum+Number(e.ok),0), miss=track.events.length-ok;
+    stats.score??=format(track.final);
+    stats.correct??=num(m.correct_count)??ok;
+    stats.miss??=num(m.miss_count)??miss;
+    let combo=0,max=0; for(const e of track.events){combo=e.ok?combo+1:0;max=Math.max(max,combo);}
+    stats.combo??=num(m.max_combo)??max;
+    stats.accuracy??=(100*ok/track.events.length).toFixed(1);
+    stats.speed??=num(m.type_per_min)===null?null:Number(m.type_per_min)+'打/分';
+    stats.when||=stamp(m.played_at||m.created_at);
+    item.label=labelFor(item); item.loaded=true;
+  }
+
   function historyEntries(doc, movie, base) {
     const result = new Map();
     for (const a of doc.querySelectorAll(replayAnchors)) {
@@ -5663,8 +5729,8 @@ void(async()=>{
           if(/\d{1,2}[:/.年月-]\d{1,2}|\d+\.\d+/.test(text(row))) break;
         }
       }
-      const info = text(row);
-      result.set(id, { id, label: (info.slice(0,120) || '自分の履歴') + ' · #' + id });
+      const item={id,mine:true,stats:metrics(row)};
+      item.label=labelFor(item);result.set(id,item);
     }
     return [...result.values()];
   }
@@ -5713,9 +5779,9 @@ void(async()=>{
       for (let el = row; el; el = el.parentElement) tags.push(el.dataset.tab, el.dataset.subtab, el.id, el.className);
       const group = tags.join(' ').toLowerCase().match(/(?:^|[-_\s])(roma(?:ji)?|kana|flick)(?=$|[-_\s])/);
       const type = group ? modes[group[1].replace('romaji','roma')] : '';
-      const name = text(row.querySelector('.ranking-name,a[href^="/user/"]')) || text(row).slice(0,70) || 'ランキング';
-      const score = text(row.querySelector('.ranking-score'));
-      result.set(id,{id,label:[type, rank + '位', name, score && score + '点'].filter(Boolean).join(' · ')});
+      const name=text(row.querySelector('.ranking-name,a[href^="/user/"]'))||'';
+      const item={id,mine:false,name,group:type||'ランキング',rank,stats:metrics(row)};
+      item.label=labelFor(item);result.set(id,item);
     }
     return [...result.values()];
   }
@@ -5733,9 +5799,85 @@ void(async()=>{
       if (at === null || score === null || at < previousTime) throw Error('時刻またはスコアを読み取れないリプレイです。');
       const ok = six ? Number(row[5]) === 1 : score >= previous;
       previous = score; previousTime = at;
-      return {at, score, ok, key:String(row[1] ?? '').slice(0,12)};
+      const line=num(row[3]);
+      return {at, score, ok, line:Number.isInteger(line)&&line>=0?line:null, key:String(row[1]??'')};
     });
-    return {events, final:num(meta.score) ?? events[events.length-1].score, mode:modes[meta.typing_play_mode] || '', speed:num(meta.speed)};
+    return {events, raw:rows, meta, rawLyrics:typeof payload.lyrics==='string'?payload.lyrics:'', final:num(meta.score) ?? events[events.length-1].score, mode:modes[meta.typing_play_mode] || '', speed:num(meta.speed)};
+  }
+
+  let enginePromise;
+  async function nativeEngine(){
+    if(!enginePromise) enginePromise=(async()=>{
+      for(const map of document.querySelectorAll('script[type="importmap"],script[type="importmap-shim"]')){
+        try{
+          const imports=JSON.parse(map.textContent).imports;
+          const path=imports?.['typing_engine/replay_engine'] || (imports?.['typing_engine/'] && imports['typing_engine/']+'replay_engine');
+          if(!path)continue;
+          const url=new URL(path,document.baseURI);
+          if(url.protocol==='https:' && (url.origin===location.origin || url.hostname==='d2kibbevux4y1g.cloudfront.net'))return (await import(url.href)).default;
+        }catch{}
+      }
+      try{return (await import('typing_engine/replay_engine')).default;}catch{return null;}
+    })();
+    return enginePromise;
+  }
+  function lineAt(data,time){
+    const rows=data?.lyricsArray||[]; let l=0,r=rows.length;
+    while(l<r){const m=(l+r)>>>1;if(Number(rows[m][0])<=time)l=m+1;else r=m;}
+    return l-1;
+  }
+  function buildTrack(track,c,Engine){
+    let data=null, lyrics=[];
+    if(track.rawLyrics && typeof c._parseLyrics==='function')try{data=c._parseLyrics(track.rawLyrics);}catch{}
+    if(track.rawLyrics && typeof c._parseReplayLyrics==='function')try{lyrics=c._parseReplayLyrics(track.rawLyrics);}catch{}
+    const engine=Engine ? new Engine({typingLog:track.raw,lyrics:lyrics.length?lyrics:(data||c.lyricsData)?.lyricsArray?.map(([time,text,kana])=>({time:Number(time),text,kana}))||[],rankingMeta:track.meta}) : null;
+    return {...track,engine,data,byLine:new Map(),chart:null,frame:null,lastTime:-Infinity};
+  }
+  function ghostFrame(g,c,time,started){
+    const d=g.data||c.lyricsData;
+    if(d!==g.chart){g.byLine.clear();g.chart=d;g.frame=null;
+      for(const e of g.events){const i=e.line??lineAt(d,e.at);if(!g.byLine.has(i))g.byLine.set(i,[]);g.byLine.get(i).push(e);}
+    }
+    if(time<g.lastTime || !started && g.lastTime!==-Infinity)g.engine?.reset();
+    g.lastTime=started?time:-Infinity;
+    const native=started?g.engine?.update(time):null;
+    let index=started?(d?lineAt(d,time):native?.lineIndex??-1):-1;
+    const active=Number.isInteger(c.count)?c.count-1:null;
+    if(started && active!==null && c.lyricsData?.lyricsArray){
+      const live=c.lyricsData.lyricsArray[active];
+      if(active<0)index=-1;
+      else if(live)index=d===c.lyricsData || Number(d?.lyricsArray?.[active]?.[0])===Number(live[0])?active:lineAt(d,Number(live[0]));
+    }
+    const entries=g.byLine.get(index)||[], n=started?atTime(entries,time):0;
+    let f=g.frame;
+    if(!f||f.index!==index||f.n>n){
+      const ka=d?.typingKana?.[index]||[],ro=d?.typingRoma?.[index]||[], patterns=d?.typingArray?.[index]||[];
+      const kanaMode=['kana','flick'].includes(g.meta.typing_play_mode);
+      f=g.frame={index,n:0,currentCharIndex:0,typingKanaLine:ka,typingRomaLine:ro,nextChar:kanaMode?[...ka]:patterns.map(a=>[...a]),alreadyInput:'',alreadyInputRoma:'',kanaMode,unmatched:false,actual:''};
+    }
+    const settings={...c._getInputSettings?.(),kanaMode:f.kanaMode}, input=c.inputController;
+    for(;f.n<n;f.n++){
+      const e=entries[f.n]; if(!e.ok)continue;
+      f.actual+=e.key;
+      if(f.unmatched || !f.nextChar.length)continue;
+      let result;
+      for(const key of Array.from(e.key)){
+        if(!f.nextChar.length)break;
+        const copy=f.nextChar.map(x=>Array.isArray(x)?[...x]:x);
+        if(g.meta.typing_play_mode==='flick')result=input?.processFlickInput?.(key,copy,settings);
+        else if(f.kanaMode)result=input?.processKanaInput?.({key,code:/^[A-Za-z]$/.test(key)?'Key'+key.toUpperCase():key===' '?'Space':'',shiftKey:/^[A-Z]$/.test(key)},copy,settings);
+        else result=input?.processRomaInput?.(key,copy,settings);
+        if(!result?.updatedNextChar){f.unmatched=true;break;}
+        f.nextChar=result.updatedNextChar;
+        if(result.type==='char_complete'||result.type==='line_complete'){
+          f.alreadyInput+=f.typingKanaLine[f.currentCharIndex]||'';
+          f.currentCharIndex++;
+        }
+        f.alreadyInputRoma=f.kanaMode?f.typingRomaLine.slice(0,f.currentCharIndex).join(''):f.alreadyInputRoma+(result.inputChar??key);
+      }
+    }
+    const i=started && !native?atTime(g.events,time):0;
+    return {f,n,score:native?.score??(i?g.events[i-1].score:0),native,last:entries[n-1]};
   }
 
   function atTime(events, time) {
@@ -5766,6 +5908,7 @@ void(async()=>{
     const controls = element('div',null,'tt-ghost-controls');
     const source = element('select'), choices = element('select');
     source.setAttribute('aria-label','リプレイの取得先');
+    choices.className='tt-ghost-choices';
     choices.setAttribute('aria-label','競うリプレイを選択');
     source.append(opt('mine','自分のプレイ履歴'), opt('rank','この譜面のランキング'));
     const more = element('button','次の履歴を表示'), refresh = element('button','再読み込み');
@@ -5773,16 +5916,49 @@ void(async()=>{
     const status = element('p','開くとこの譜面の記録を検索します。','tt-ghost-status');
     status.setAttribute('role','status');
     controls.append(source,choices,refresh,more,off); panel.append(summary,controls,status);
-    const hud = element('aside',null,'tt-ghost-hud'), badge = element('strong','リプレイ対戦'), scoreLine = element('div'), keys = element('div',null,'tt-ghost-keys');
-    keys.setAttribute('aria-label','相手の直近の打鍵');
-    hud.append(badge,scoreLine,keys); hud.hidden = true;
+    const hud=element('aside',null,'tt-ghost-hud'),badge=element('strong','リプレイ対戦'),scoreLine=element('div');
+    const main=element('div'), sub=element('div'), miss=element('small',null,'tt-ghost-miss');
+    const targets={};
+    for(const [key,role,parent] of [['typedText','typed',main],['currentChar','current',main],['untypedText','untyped',main],['typedSub','typed',sub],['untypedSub','untyped',sub]]){
+      const span=element('span',null,'tt-ghost-'+role);parent.append(span);targets[key]=span;
+    }
+    hud.setAttribute('aria-label','相手の現在のライン');hud.append(badge,scoreLine,main,sub,miss);hud.hidden=true;
+    function appearance(){
+      if(typeof getComputedStyle!=='function')return;
+      for(const [to,from] of [[main,target('typingMain')||target('typedText')?.parentElement],[sub,target('typingSub')||target('typedSub')?.parentElement],...Object.entries(targets).map(([k,to])=>[to,target(k)])]){
+        if(!from)continue;
+        const css=getComputedStyle(from);
+        for(const prop of ['font-family','font-size','font-style','font-weight','font-variant-ligatures','letter-spacing','text-transform','line-height','color','opacity','text-shadow','-webkit-text-stroke-width','-webkit-text-stroke-color']){
+          const val=css.getPropertyValue(prop);if(val && val!==to.style.getPropertyValue(prop))to.style.setProperty(prop,val);
+        }
+      }
+    }
+    let paintKey='',appearanceKey='', metadataRequest=null;
+    const summaries=new Map(), groups=new Map();
+    async function fillMissing(){
+      metadataRequest?.abort();metadataRequest=null;
+      if(!panel.open||ctx.dead||loading)return;
+      const req=metadataRequest=new AbortController(), queue=[...items.values()].filter(i=>!i.loaded);
+      async function worker(){
+        while(queue.length&&!req.signal.aborted){
+          const item=queue.shift();
+          try{
+            const data=await read('/api/ranking/'+item.id+'/typing_log',req.signal,true,true);
+            if(req.signal.aborted||ctx.dead)return;
+            const track=timeline(data,movie);enrich(item,track);summaries.set(item.id,{...item.stats});msg(item.option,item.label);
+          }catch{}
+        }
+      }
+      await Promise.all([worker(),worker()]);
+    }
     const end = element('p',null,'tt-ghost-end'); end.hidden = true;
     let items = new Map(), next = null, visited = new Set(), loading = false, pending = null, ghost = null;
-    let listRequest = null, logRequest = null, timer = 0, lastIndex = -1, opened = false;
+    let listRequest = null, logRequest = null, timer = 0, raf = 0, opened = false;
+    function stopClock(){clearTimeout(timer);if(raf)window.cancelAnimationFrame(raf);timer=raf=0;}
     const cancelList = () => { listRequest?.abort(); listRequest = null; loading = false; };
     const cancelLog = () => { logRequest?.abort(); logRequest = null; pending = null; };
     function clearGhost() {
-      cancelLog(); ghost = null; lastIndex = -1; clearTimeout(timer);
+      cancelLog(); ghost = null; paintKey=appearanceKey=''; stopClock();
       hud.hidden = end.hidden = true; choices.value = ''; off.disabled = true;
     }
     function buttons(){
@@ -5792,7 +5968,11 @@ void(async()=>{
     }
     function add(list) {
       for (const item of list) if (!items.has(item.id)) {
-        items.set(item.id,item); choices.append(opt(item.id,item.label));
+        if(summaries.has(item.id)){item.stats={...summaries.get(item.id),...Object.fromEntries(Object.entries(item.stats).filter(([,v])=>v!=null&&v!==''))};item.loaded=true;item.label=labelFor(item);}
+        items.set(item.id,item); const option=item.option=opt(item.id,item.label);
+        let group=choices;
+        if(item.group){if(!groups.has(item.group)){const g=element('optgroup');g.label=item.group;groups.set(item.group,g);choices.append(g);}group=groups.get(item.group);}
+        group.append(option);
       }
     }
     async function read(path, signal, json = false, post = false){
@@ -5816,9 +5996,9 @@ void(async()=>{
       return new DOMParser().parseFromString(await r.text(),'text/html');
     }
     async function list(append=false){
-      cancelList(); const req = listRequest = new AbortController();
+      metadataRequest?.abort();cancelList(); const req = listRequest = new AbortController();
       if(!append) {
-        clearGhost(); items = new Map(); choices.replaceChildren(opt('','記録を選択…'));
+        clearGhost(); groups.clear(); items = new Map(); choices.replaceChildren(opt('','記録を選択…'));
         visited = new Set(); next = source.value === 'mine' ? historyURL(movie) : null;
       }
       loading = true; buttons(); msg(status,'この譜面のリプレイを探しています…');
@@ -5840,7 +6020,7 @@ void(async()=>{
           msg(status,items.size?'入力方式別の上位20位から、再生できる記録を表示しています。':'上位20位に再生可能な記録が見つかりませんでした。');
         }
       } catch(e){ if(!req.signal.aborted) msg(status,e.message); }
-      finally{if(listRequest===req){loading=false;buttons();}}
+      finally{if(listRequest===req){loading=false;buttons();void fillMissing();}}
     }
     function controller(){
       const w = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
@@ -5856,34 +6036,60 @@ void(async()=>{
         const payload=await read('/api/ranking/'+item.id+'/typing_log',req.signal,true,true);
         if(req.signal.aborted || ctx.dead) return;
         const track=timeline(payload,movie);
-        if(!controller()) throw Error('プレイヤーに接続できません。読み込み用スクリプトの @grant unsafeWindow を確認して、ページを再読み込みしてください。');
-        ghost={...track,item}; pending=null;lastIndex=-1;
-        badge.textContent='相手：'+item.label+[track.mode,track.speed===null?'':track.speed+'倍速'].filter(Boolean).map(s=>' · '+s).join('');
+        const c=controller();if(!c) throw Error('プレイヤーに接続できません。読み込み用スクリプトの @grant unsafeWindow を確認して、ページを再読み込みしてください。');
+        const Engine=await nativeEngine();if(req.signal.aborted||ctx.dead)return;
+        enrich(item,track);summaries.set(item.id,{...item.stats});msg(item.option,item.label);
+        ghost={...buildTrack(track,c,Engine),item};pending=null;paintKey=appearanceKey='';
+        badge.textContent='相手：'+(item.mine?'自分の履歴':(item.name||'ランキング'))+' · '+item.stats.score+'点'+(track.mode?' · '+track.mode:'');
         msg(status,'準備完了：'+item.label+'。いつもどおり表示方式を選んで開始してください。');
         tick();
       } catch(e){if(!req.signal.aborted){clearGhost();msg(status,e.message);}}
       finally{if(!ctx.dead) buttons();}
     }
     function tick(){
-      clearTimeout(timer);
+      stopClock();
       if(!ghost || ctx.dead || !root.isConnected) return;
       const c=controller();
       const stage=c?.stateValue;
       const playing=stage==='playing'||stage==='paused', finished=stage==='finished';
+      if(playing && metadataRequest){metadataRequest.abort();metadataRequest=null;}
       hud.hidden=!playing; end.hidden=!finished;
       if(c && (playing || finished)){
-        const n=c._playbackStarted ? atTime(ghost.events,Number(c.currentTime)||0) : 0;
-        const theirs=n?ghost.events[n-1].score:0, own=num(c.scoreController?.score);
+        const started=Boolean(c._playbackStarted), time=Number(c.currentTime)||0;
+        const {f,n,score:theirs,native,last}=ghostFrame(ghost,c,time,started),own=num(c.scoreController?.score);
         const line=(a,b)=>'相手 '+format(a)+'　｜　あなた '+(b===null?'—':format(b))+'　｜　差 '+(b===null?'—':delta(b-a));
         msg(scoreLine,line(theirs,own)+(stage==='paused'?'　⏸':''));
-        if(finished) msg(end,'リプレイ対戦結果：'+line(ghost.final,own));
-        if(lastIndex!==n) {
-          lastIndex=n;
-          const chars=ghost.events.slice(Math.max(0,n-24),n).map(entry=>element('span',entry.key===' '?'␣':entry.key,entry.ok?'':'tt-ghost-miss'));
-          keys.replaceChildren(...(chars.length?chars:[element('span','相手の打鍵待ち')]));
+        if(finished)msg(end,'リプレイ対戦結果：'+line(ghost.final,own));
+        const settings=c.settingsController?.getSettings?.()||{};
+        const roma=(c.inputMode?.kanaMode && settings.kanaModeDisplay==='roma') || c.inputMode?.display==='roma';
+        const display=roma?'roma':'kana';
+        if(main.dataset.mode!==display){
+          main.dataset.mode=display;main.className='tt-ghost-line tt-ghost-'+(roma?'roma':'kana');sub.className='tt-ghost-line tt-ghost-'+(roma?'kana':'roma');
         }
+        const look=[display,f.index,root.getAttribute('style'),document.documentElement.getAttribute('data-theme'),document.getElementById('tt-roma-font-style')?.textContent].join('|');
+        if(look!==appearanceKey){appearanceKey=look;appearance();}
+        const key=[f.index,n,display,settings.enlargeDakuten,settings.showSpaceSymbol,settings.scrollDisplay,settings.kanaScrollChars,settings.romaScrollChars,Boolean(c.displayController),native?.kanaPos].join('|');
+        if(paintKey!==key){
+          paintKey=key;
+          const options={showSubText:true,enlargeDakuten:!!settings.enlargeDakuten,showSpaceSymbol:!!settings.showSpaceSymbol,scrollMode:!!settings.scrollDisplay,kanaScrollLength:settings.kanaScrollChars,romaScrollLength:settings.romaScrollChars};
+          if(!f.unmatched && f.typingKanaLine.length && c.displayController?.updateTypingText){
+            c.displayController.updateTypingText({...f,display,targets,settings:options});
+          }else{
+            const kana=f.typingKanaLine.join('')||(ghost.chart?.lyricsArray?.[f.index]?.[2]??ghost.engine?.lyrics?.[f.index]?.kana??'')||'';
+            const pos=Math.min(kana.length,(!f.unmatched?f.alreadyInput.length: native?.lineIndex===f.index?native.kanaPos:f.alreadyInput.length)||0);
+            const typed=f.kanaMode?f.alreadyInputRoma:f.actual;
+            const ref=f.typingRomaLine.join('');
+            let tail=0,chars=0;while(tail<f.typingKanaLine.length && chars+f.typingKanaLine[tail].length<=pos){chars+=f.typingKanaLine[tail++].length;}
+            const rest=f.unmatched?(ref.toLowerCase().startsWith(typed.toLowerCase())?ref.slice(typed.length):f.typingRomaLine.slice(tail).join('')):f.nextChar.map(x=>Array.isArray(x)?x[0]:x).join('');
+            const [a,b,d]=roma?[typed,rest.slice(0,1),rest.slice(1)]:[kana.slice(0,pos),kana.slice(pos,pos+1),kana.slice(pos+1)];
+            for(const [k,v]of Object.entries({typedText:a,currentChar:b,untypedText:d,typedSub:roma?kana.slice(0,pos):typed,untypedSub:roma?kana.slice(pos):rest}))msg(targets[k],v);
+          }
+        }
+        const showMiss=last&&!last.ok&&time-last.at<0.25;
+        miss.hidden=!showMiss;msg(miss,showMiss?'ミス：'+last.key:'');
       }
-      timer=setTimeout(tick,playing?50:250);
+      if(stage==='playing' && !document.hidden && typeof window.requestAnimationFrame==='function')raf=window.requestAnimationFrame(tick);
+      else timer=setTimeout(tick,playing?80:250);
     }
     function mountUI(){
       const mode=target('modeSelect'), play=target('playArea'), typing=target('typingArea'), result=target('resultCard') || target('resultOverlay');
@@ -5894,11 +6100,11 @@ void(async()=>{
       if(result && end.parentNode!==result) result.append(end);
     }
     function destroy(){
-      ctx.dead=true;cancelList();clearGhost();panel.remove();hud.remove();end.remove();
+      ctx.dead=true;metadataRequest?.abort();cancelList();clearGhost();panel.remove();hud.remove();end.remove();
     }
     for(const e of ['keydown','keyup']) panel.addEventListener(e,ev=>ev.stopPropagation());
     choices.replaceChildren(opt('','記録を選択…'));next=null;buttons();
-    panel.addEventListener('toggle',()=>{if(panel.open&&!opened){opened=true;void list();}});
+    panel.addEventListener('toggle',()=>{if(!panel.open){metadataRequest?.abort();}else if(!opened){opened=true;void list();}else void fillMissing();});
     refresh.addEventListener('click',()=>void list());
     more.addEventListener('click',()=>void list(true));
     source.addEventListener('change',()=>void list());
@@ -5910,7 +6116,7 @@ void(async()=>{
   function style(){
     if(document.getElementById('tt-ghost-style'))return;
     const s=element('style');s.id='tt-ghost-style';
-    s.textContent='.tt-ghost-picker,.tt-ghost-hud,.tt-ghost-end{box-sizing:border-box;padding:.6rem .85rem;margin:.5rem 0;border:1px solid var(--border-color,#706761);border-radius:.6rem;color:inherit;background:var(--card-bg,transparent);text-align:left}.tt-ghost-picker summary{cursor:pointer;font-weight:650}.tt-ghost-controls{display:flex;gap:.4rem;flex-wrap:wrap;margin:.55rem 0}.tt-ghost-controls select,.tt-ghost-controls button{max-width:100%;min-width:0;font:inherit;color:inherit;background:var(--card-bg,Canvas);border:1px solid #8887;border-radius:.4rem;padding:.25rem .5rem}.tt-ghost-status{font-size:.88em;margin:.35rem 0 0}.tt-ghost-hud strong{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.tt-ghost-keys{font-family:Consolas,monospace;white-space:pre;overflow:hidden;min-height:1.4em}.tt-ghost-miss{color:#e14747;text-decoration:line-through}.tt-ghost-hud[hidden],.tt-ghost-end[hidden],.tt-ghost-controls [hidden]{display:none!important}';
+    s.textContent='.tt-ghost-picker,.tt-ghost-hud,.tt-ghost-end{box-sizing:border-box;padding:.6rem .85rem;margin:.5rem 0;border:1px solid var(--border-color,#706761);border-radius:.6rem;color:inherit;background:var(--card-bg,transparent);text-align:left}.tt-ghost-picker summary{cursor:pointer;font-weight:650}.tt-ghost-controls{display:flex;gap:.4rem;flex-wrap:wrap;margin:.55rem 0}.tt-ghost-controls select,.tt-ghost-controls button{max-width:100%;min-width:0;font:inherit;color:inherit;background:var(--card-bg,Canvas);border:1px solid #8887;border-radius:.4rem;padding:.25rem .5rem}.tt-ghost-controls .tt-ghost-choices{flex:1 1 100%;width:100%}.tt-ghost-status{font-size:.88em;margin:.35rem 0 0}.tt-ghost-hud strong{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.tt-ghost-line{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.4;min-height:1.35em}.tt-ghost-roma{font-size:var(--roma-font-size,1em);letter-spacing:var(--roma-letter-spacing,normal)}.tt-ghost-kana{font-size:var(--kana-font-size,1em);letter-spacing:var(--kana-letter-spacing,normal)}.tt-ghost-typed{color:var(--typed-color,inherit)}.tt-ghost-current{color:var(--current-char-color,#f79448)}.tt-ghost-untyped{color:var(--untyped-color,inherit)}.tt-ghost-miss[hidden]{display:none!important}.tt-ghost-miss{color:#e14747;text-decoration:line-through}.tt-ghost-hud[hidden],.tt-ghost-end[hidden],.tt-ghost-controls [hidden]{display:none!important}';
     document.head.append(s);
   }
   function sync(){

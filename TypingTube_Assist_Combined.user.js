@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TypingTube アシスト＋曲ID検索
 // @namespace    https://typing-tube.net/
-// @version      8.1.14
+// @version      8.1.15
 // @description  チャット識別・フォロー、ユーザーのオンライン確認・ブロック関連機能・コメントリアクション表示切替・コメントメニュー・ライブリアクション・過去ランキングから検索・拡張プレイリスト・対戦ルームの欄の並べ替え・プレイ中のフォーカス・かな表示ガイド・個人練習の入力切替・ローマ字見本のフォント設定・個人プレイのリプレイ対戦
 // @match        https://typing-tube.net/*
 // @match        https://www.typing-tube.net/*
@@ -434,7 +434,7 @@
 (() => {
   'use strict';
   if (window.top !== window || document.documentElement.hasAttribute('data-tt-extended-playlist')) return;
-  document.documentElement.setAttribute('data-tt-extended-playlist', '8.1.14');
+  document.documentElement.setAttribute('data-tt-extended-playlist', '8.1.15');
 
   const KEY = 'tt-extended-playlist-v1';
   const HISTORY_KEY = 'tt-extended-playlist-proposal-history-v1';
@@ -5614,6 +5614,8 @@ void(async()=>{
   const ids = ['typing--game', 'typing-game'];
   const rootSelector = ids.map(id => '[data-controller~="' + id + '"]').join(',');
   const HISTORY = '/my/play_history';
+  const replayAnchors = 'a[href*="/replay/"],a[href*="replay="]';
+  const rankControls = replayAnchors + ',[data-movie-detail-ranking-id-param]';
   const modes = { roma: 'ローマ字', kana: 'かな', flick: 'フリック' };
   const positive = value => /^[1-9]\d*$/.test(String(value || '')) ? String(value) : '';
   const num = value => (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) && Number.isFinite(Number(value)) ? Number(value) : null;
@@ -5632,20 +5634,31 @@ void(async()=>{
 
   function replayLink(href, movie, base) {
     const u = localURL(href, base);
-    if (!u || u.pathname.replace(/\/$/, '') !== '/movie/show/' + movie) return '';
+    if (!u) return '';
+    const direct = /^\/play\/typing\/([1-9]\d*)\/replay\/([1-9]\d*)\/?$/.exec(u.pathname);
+    if (direct) return direct[1] === movie ? direct[2] : '';
+    if (u.pathname.replace(/\/$/, '') !== '/movie/show/' + movie) return '';
     return /^ranking:([1-9]\d*)$/.exec(u.searchParams.get('replay') || '')?.[1] || '';
+  }
+
+  function historyURL(movie, page) {
+    const u = new URL(HISTORY, location.origin);
+    u.searchParams.set('movie_id', movie);
+    u.searchParams.set('tab', 'typing');
+    if (page) u.searchParams.set('page', page);
+    return u.href;
   }
 
   function historyEntries(doc, movie, base) {
     const result = new Map();
-    for (const a of doc.querySelectorAll('a[href*="replay="]')) {
+    for (const a of doc.querySelectorAll(replayAnchors)) {
       const id = replayLink(a.getAttribute('href'), movie, base);
-      if (!id || result.has(id)) continue;
+      if (!id || result.has(id) || a.matches('[disabled],[aria-disabled="true"]')) continue;
       let row = a.closest('tr,li,article,[data-movie-id],.play-history-item,.play-history-row,.history-item,.history-row,.card');
-      if (!row || row.querySelectorAll('a[href*="replay="]').length !== 1) {
+      if (!row || row.querySelectorAll(replayAnchors).length !== 1) {
         row = a;
         for (let el=a.parentElement, n=0; el && n<6 && el.tagName!=='BODY'; el=el.parentElement,n++) {
-          if(el.querySelectorAll('a[href*="replay="]').length!==1) break;
+          if(el.querySelectorAll(replayAnchors).length!==1) break;
           if(text(el).length>text(row).length) row=el;
           if(/\d{1,2}[:/.年月-]\d{1,2}|\d+\.\d+/.test(text(row))) break;
         }
@@ -5656,42 +5669,51 @@ void(async()=>{
     return [...result.values()];
   }
 
-  function nextHistory(doc, base) {
+  function nextHistory(doc, base, movie) {
     const here = new URL(base);
     const page = Number(here.searchParams.get('page') || 1);
     const links = [...doc.querySelectorAll('a[rel~="next"],link[rel~="next"],.pagination a[href],nav.pagination-plate a[href],.pager a[href],a[href*="page="]')];
     for (const a of links) {
       const u = localURL(a.getAttribute('href'), base);
-      if (u?.pathname !== HISTORY) continue;
-      if ((a.getAttribute('rel') || '').split(/\s+/).includes('next') || Number(u.searchParams.get('page')) === page + 1) return u.href;
+      if (u?.pathname !== HISTORY || u.searchParams.getAll('movie_id').some(v => v !== movie) ||
+          u.searchParams.getAll('tab').some(v => v !== 'typing')) continue;
+      const next = positive(u.searchParams.get('page'));
+      if (next && Number(next) === page + 1) return historyURL(movie, next);
     }
     return null;
   }
 
   function detailEntries(doc, movie) {
     const result = new Map(), counts = new Map();
-    for (const b of doc.querySelectorAll('[data-movie-detail-ranking-id-param],a[href*="replay="]')) {
-      if (b.disabled || b.getAttribute('aria-disabled') === 'true') continue;
+    const base = '/movie/show/' + movie;
+    for (const b of doc.querySelectorAll(rankControls)) {
+      if (b.matches('[disabled],[aria-disabled="true"]') ||
+          b.closest('.ranking-row-utatap,[data-movie-detail-game-ranking-id-param]')) continue;
+      const href = b.getAttribute('href');
+      const id = href && !href.startsWith('#') ? replayLink(href, movie, new URL(base,location.origin)) :
+        positive(b.dataset.movieDetailRankingIdParam);
+      if (!id || result.has(id)) continue;
       let row = b.closest('.ranking-row,.ranking-item,.ranking-entry,tr,li');
       if(!row) {
         for(let el=b.parentElement;el && el.tagName!=='BODY';el=el.parentElement) {
-          if(el.querySelectorAll('[data-movie-detail-ranking-id-param],a[href*="replay="]').length>1)break;
-          if(el.querySelector('.ranking-pos')){row=el;break;}
+          if(el.querySelectorAll(rankControls).length>1)break;
+          if(el.querySelector('.ranking-pos,.ranking-name,a[href^="/user/"]') ||
+              /^#?\d{1,2}(?:位)?$/.test(text(el.firstElementChild)) ||
+              /^\s*#?\d{1,2}(?:位|\s)/.test(text(el))){row=el;break;}
         }
       }
-      if (!row || !row.querySelector('.ranking-pos') && !row.closest('.ranking-body,[data-movie-detail-target~="tabPanel"],[data-movie-detail-target~="subTabPanel"]')) continue;
-      const id = positive(b.dataset.movieDetailRankingIdParam) || replayLink(b.getAttribute('href'), movie);
-      if (!id || result.has(id)) continue;
+      if (!row) continue;
       const panel = row.closest('[data-subtab],[data-tab],[role="tabpanel"],.ranking-body') || row.parentElement;
       const seen = (counts.get(panel) || 0) + 1;
       counts.set(panel, seen);
-      const rank = Number(text(row.querySelector('.ranking-pos')).match(/\d+/)?.[0] || seen);
+      const rank = Number(text(row.querySelector('.ranking-pos')).match(/\d+/)?.[0] ||
+        text(row.firstElementChild).match(/^#?(\d+)(?:位)?$/)?.[1] || seen);
       if (!(rank >= 1 && rank <= 20) || seen > 20) continue;
       const tags = [];
       for (let el = row; el; el = el.parentElement) tags.push(el.dataset.tab, el.dataset.subtab, el.id, el.className);
       const group = tags.join(' ').toLowerCase().match(/(?:^|[-_\s])(roma(?:ji)?|kana|flick)(?=$|[-_\s])/);
       const type = group ? modes[group[1].replace('romaji','roma')] : '';
-      const name = text(row.querySelector('.ranking-name')) || text(row).slice(0,70) || 'ランキング';
+      const name = text(row.querySelector('.ranking-name,a[href^="/user/"]')) || text(row).slice(0,70) || 'ランキング';
       const score = text(row.querySelector('.ranking-score'));
       result.set(id,{id,label:[type, rank + '位', name, score && score + '点'].filter(Boolean).join(' · ')});
     }
@@ -5746,7 +5768,7 @@ void(async()=>{
     source.setAttribute('aria-label','リプレイの取得先');
     choices.setAttribute('aria-label','競うリプレイを選択');
     source.append(opt('mine','自分のプレイ履歴'), opt('rank','この譜面のランキング'));
-    const more = element('button','次の履歴を検索'), refresh = element('button','再読み込み');
+    const more = element('button','次の履歴を表示'), refresh = element('button','再読み込み');
     const off = element('button','相手を解除');
     const status = element('p','開くとこの譜面の記録を検索します。','tt-ghost-status');
     status.setAttribute('role','status');
@@ -5774,7 +5796,7 @@ void(async()=>{
       }
     }
     async function read(path, signal, json = false, post = false){
-      const headers = {'X-Requested-With':'XMLHttpRequest',Accept:json?'application/json':'text/html'};
+      const headers = json ? {'X-Requested-With':'XMLHttpRequest',Accept:'application/json'} : {Accept:'text/html'};
       if(post) headers['X-CSRF-Token'] = document.querySelector('meta[name="csrf-token"]')?.content || '';
       const r = await fetch(path,{method:post?'POST':'GET',headers,credentials:'same-origin',mode:'same-origin',signal});
       if (!r.ok) {
@@ -5782,8 +5804,14 @@ void(async()=>{
         if(r.status===404 && post) throw Error('このリプレイは公開されていないか、保存されていません。');
         throw Error('取得できませんでした（HTTP ' + r.status + '）。');
       }
-      if (r.redirected && (/login|sign_in|signup/i.test(new URL(r.url).pathname) ||
-          (new URL(path,location.origin).pathname===HISTORY && new URL(r.url).pathname!==HISTORY))) throw Error('履歴を開けませんでした。ログイン後に再読み込みしてください。');
+      if (r.redirected) {
+        const landed = new URL(r.url);
+        if (/login|sign_in|signup/i.test(landed.pathname)) throw Error('ログイン後に再読み込みしてください。');
+        if (new URL(path,location.origin).pathname===HISTORY && (landed.pathname!==HISTORY ||
+            landed.searchParams.get('movie_id')!==movie || landed.searchParams.get('tab')!=='typing')) {
+          throw Error('譜面別のタイピング履歴を開けませんでした。ログイン状態を確認してください。');
+        }
+      }
       if (json) return r.json();
       return new DOMParser().parseFromString(await r.text(),'text/html');
     }
@@ -5791,21 +5819,20 @@ void(async()=>{
       cancelList(); const req = listRequest = new AbortController();
       if(!append) {
         clearGhost(); items = new Map(); choices.replaceChildren(opt('','記録を選択…'));
-        visited = new Set(); next = new URL(HISTORY,location.origin).href;
+        visited = new Set(); next = source.value === 'mine' ? historyURL(movie) : null;
       }
       loading = true; buttons(); msg(status,'この譜面のリプレイを探しています…');
       try {
         if(source.value==='mine'){
-          for(let n=0;n<5 && next && !visited.has(next);n++) {
+          if(next && !visited.has(next)) {
             const url = next; const doc = await read(url,req.signal);
             if(req.signal.aborted || ctx.dead) return;
             visited.add(url); const found = historyEntries(doc,movie,url);
-            next = nextHistory(doc,url); if(visited.has(next)) next=null;
+            next = nextHistory(doc,url,movie); if(visited.has(next)) next=null;
             add(found);
-            if(found.length) break;
           }
           msg(status,'履歴を' + visited.size + 'ページ確認：この譜面のリプレイ ' + items.size + '件。' +
-            (next?' 続きは［次の履歴を検索］。':!items.size?' 再生リンクのある記録だけが対象です。':''));
+            (next?' 続きは［次の履歴を表示］。':!items.size?' 再生リンクのある記録だけが対象です。':''));
         } else {
           next=null; const doc = await read('/movie/show/'+movie,req.signal);
           if(req.signal.aborted || ctx.dead) return;

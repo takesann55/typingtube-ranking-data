@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         TypingTube アシスト＋曲ID検索
 // @namespace    https://typing-tube.net/
-// @version      8.1.12
-// @description  チャット識別・フォロー、ユーザーのオンライン確認・ブロック関連機能・コメントリアクション表示切替・コメントメニュー・ライブリアクション・過去ランキング(公開日時付き)から検索・拡張プレイリスト・対戦ルームの欄の並べ替え・プレイ中のフォーカス・かな表示ガイド・個人練習の入力切替・ローマ字見本のフォント設定
+// @version      8.1.14
+// @description  チャット識別・フォロー、ユーザーのオンライン確認・ブロック関連機能・コメントリアクション表示切替・コメントメニュー・ライブリアクション・過去ランキングから検索・拡張プレイリスト・対戦ルームの欄の並べ替え・プレイ中のフォーカス・かな表示ガイド・個人練習の入力切替・ローマ字見本のフォント設定・個人プレイのリプレイ対戦
 // @match        https://typing-tube.net/*
 // @match        https://www.typing-tube.net/*
 // @grant        GM_xmlhttpRequest
@@ -27,6 +27,7 @@
   const STYLE_ID = 'tt-roma-font-style';
   const HOST_ID = 'tt-roma-font-options';
   const SKIP = 'data-tt-roma-nonlatin';
+  const MAIN_ACTIVE = 'data-tt-roma-main';
   const FONTS = ['TypingTube標準', 'Consolas', 'Courier New', 'Cascadia Mono', 'Lucida Console', 'JetBrains Mono'];
   const MODES = ['typing--game', 'typing-game', 'battle-play'];
   const WORDS = ['vocabulary-typing--game', 'vocabulary-typing-game', 'vocabulary-battle-play'];
@@ -34,16 +35,22 @@
   const targets = (modes, names) => modes.flatMap(mode => names.map(name => `[data-${mode}-target~="${name}"]`));
   const ROW = ['.typing-sub', ...targets(MODES, ['typingSub'])].join(', ');
   const PART = targets(MODES, ['typedSub', 'untypedSub']).join(', ');
+  const PLAYER = MODES.map(id => `[data-controller~="${id}"]`).join(', ');
+  const MAIN_ROW = ['.typing-main', ...targets(MODES, ['typingMain'])].join(', ');
+  const MAIN_PART = targets(MODES, ['typedText', 'currentChar', 'untypedText']).join(', ');
+  const MAIN = `${MAIN_ROW}, ${MAIN_PART}`;
+  const DISPLAY = `${MAIN}, ${ROW}, ${PART}`;
+  const chosenModes = new WeakMap();
   const GUIDE = [
     ROW, PART,
     ...targets(WORDS, ['romaTyped', 'romaRest']), ...targets([PREVIEW], ['previewRoma'])
   ].join(', ');
   const PROTECTED = [
-    '.typing-main', '.typing-lyric', '.tt-bp-kana-line', `[${SKIP}]`,
-    ...targets(MODES, ['typingMain', 'typedText', 'currentChar', 'untypedText', 'currentLyric', 'nextLyric']),
+    '.typing-lyric', '.tt-bp-kana-line', `[${SKIP}]`, `[${MAIN_ACTIVE}] :is(${ROW}, ${PART})`,
+    ...targets(MODES, ['currentLyric', 'nextLyric']),
     ...targets(WORDS, ['entryText', 'kanaTyped', 'kanaCurrent', 'kanaRest'])
   ].join(', ');
-  const SCOPE = `:is(${GUIDE})`;
+  const SCOPE = `:is(${GUIDE}, [${MAIN_ACTIVE}] :is(${MAIN}))`;
   const EXCLUDE = `:is(${PROTECTED})`;
   const SELECTOR = `:is(${SCOPE}, ${SCOPE} span):not(${EXCLUDE}, ${EXCLUDE} *)`;
   const PAGE = [
@@ -80,6 +87,35 @@
   let ui = null;
   let sheet = null;
 
+  function syncMode(root) {
+    const id = MODES.find(name => root.getAttribute('data-controller')?.split(/\s+/).includes(name));
+    let mode;
+    try {
+      const pageWindow = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+      const c = pageWindow.Stimulus?.getControllerForElementAndIdentifier(root, id);
+      if (id === 'battle-play') mode = c?._getDisplayMode?.();
+      else if (c?.replayModeValue) mode = 'kana';
+      else if (c?.inputMode) {
+        mode = c.inputMode.kanaMode && c.settingsController?.getSetting?.('kanaModeDisplay') === 'roma'
+          ? 'roma' : c.inputMode.display;
+      }
+    } catch {}
+    if (mode !== 'roma' && mode !== 'kana') {
+      const main = root.querySelector(MAIN_ROW)?.textContent ??
+        Array.from(root.querySelectorAll(MAIN_PART), el => el.textContent).join('');
+      const sub = root.querySelector(ROW)?.textContent ??
+        Array.from(root.querySelectorAll(PART), el => el.textContent).join('');
+      mode = NON_LATIN.test(main) ? 'kana' : NON_LATIN.test(sub) && main ? 'roma' :
+        chosenModes.get(root) || (/\p{Script=Latin}/u.test(main) && !sub ? 'roma' : 'kana');
+    }
+    root.toggleAttribute(MAIN_ACTIVE, mode === 'roma');
+  }
+
+  function collectPlayers(scope, set) {
+    if (scope.matches?.(PLAYER)) set.add(scope);
+    for (const root of scope.querySelectorAll(PLAYER)) set.add(root);
+  }
+
   function syncStyle() {
     if (!document.head) return;
     sheet = document.getElementById(STYLE_ID) || sheet;
@@ -109,8 +145,11 @@
     line.toggleAttribute(SKIP, NON_LATIN.test(line.textContent));
   }
 
-  function scan(root) {
+  function scan(root, pending) {
     if (!css) return;
+    const players = pending || new Set();
+    collectPlayers(root, players);
+    if (!pending) for (const player of players) syncMode(player);
     if (root.matches?.(GUIDE)) checkLine(root);
     for (const node of root.querySelectorAll(GUIDE)) checkLine(node);
   }
@@ -122,7 +161,7 @@
     syncStyle();
     if (css && !active) scan(document);
     if (!css && active) {
-      for (const node of document.querySelectorAll(`[${SKIP}]`)) node.removeAttribute(SKIP);
+      clearMarkers();
     }
     ui?.render();
   }
@@ -179,7 +218,7 @@
         </fieldset>
         <small>空欄はサイトの設定を使います。未インストールのフォントは、別の等幅フォントで表示します。</small>
         <div id="sample" aria-label="表示サンプル"><span>typing</span>Tube iIl1 Wm0</div>
-        <small>ローマ字の補助行と単語帳の入力見本に適用。大文字にしても、入力判定は変わりません。</small>
+        <small>かな表示では下の英字、ローマ字表示ではメイン行の英字に適用します。大文字にしても入力判定は変わりません。</small>
         <footer><button type="button" id="reset">初期設定に戻す</button><span id="status" role="status">変更は自動保存</span></footer>
       </section>`;
     const byId = id => root.getElementById(id);
@@ -281,10 +320,17 @@
     if (!ui.host.isConnected) document.body.append(ui.host);
   }
 
+  function clearMarkers() {
+    for (const node of document.querySelectorAll(`[${SKIP}], [${MAIN_ACTIVE}]`)) {
+      node.removeAttribute(SKIP);
+      node.removeAttribute(MAIN_ACTIVE);
+    }
+  }
+
   function refresh() {
     syncStyle();
     if (!css) {
-      for (const node of document.querySelectorAll(`[${SKIP}]`)) node.removeAttribute(SKIP);
+      clearMarkers();
     } else scan(document);
     mount();
   }
@@ -298,7 +344,7 @@
     const observer = new MutationObserver(records => {
       if (css && (!sheet?.isConnected || sheet.parentNode !== document.head)) syncStyle();
       if (cachePending) return;
-      const changed = new Set();
+      const changed = new Set(), players = new Set();
       let remount = page && (!page.isConnected || !ui?.host.isConnected);
       for (const record of records) {
         const node = record.target.nodeType === 1 ? record.target : record.target.parentElement;
@@ -306,19 +352,32 @@
         if (css) {
           const guide = node.closest(GUIDE);
           if (guide) changed.add(guide.closest(ROW) || guide);
+          if (node.closest(DISPLAY)) {
+            const player = node.closest(PLAYER);
+            if (player) players.add(player);
+          }
         }
         if (record.type === 'attributes') {
           if (node === page || (!page && node.matches(PAGE))) remount = true;
           if (css && node.matches(GUIDE)) changed.add(node);
+          if (node.matches(PLAYER) && css) players.add(node);
+          else if (node.hasAttribute(MAIN_ACTIVE)) node.removeAttribute(MAIN_ACTIVE);
           continue;
         }
         for (const child of record.addedNodes) {
           if (child.nodeType !== 1 || child === ui?.host || child === sheet) continue;
           if (!page && (child.matches(PAGE) || child.querySelector(PAGE))) remount = true;
-          if (css) scan(child);
+          if (css) {
+            scan(child, players);
+            if (child.matches(DISPLAY) || child.querySelector(DISPLAY)) {
+              const player = child.closest(PLAYER);
+              if (player) players.add(player);
+            }
+          }
         }
       }
       for (const node of changed) if (node.isConnected) checkLine(node);
+      for (const player of players) if (player.isConnected) syncMode(player);
       if (remount) mount();
     });
     observer.observe(document, {
@@ -334,8 +393,17 @@
       ui?.close();
       ui?.host.remove();
       page = null;
-      for (const node of document.querySelectorAll(`[${SKIP}]`)) node.removeAttribute(SKIP);
+      clearMarkers();
     });
+    document.addEventListener('click', event => {
+      const button = event.target?.closest?.('[data-typing--game-mode-param], [data-typing-game-mode-param]');
+      const player = button?.closest(PLAYER);
+      if (!player) return;
+      const key = (button.getAttribute('data-typing--game-mode-param') || button.getAttribute('data-typing-game-mode-param') || '').replace(/_practice$/, '');
+      if (!['roma_display', 'kana_display', 'kana_input', 'flick'].includes(key)) return;
+      chosenModes.set(player, key === 'roma_display' ? 'roma' : 'kana');
+      if (css) queueMicrotask(() => { if (css && player.isConnected) syncMode(player); });
+    }, true);
     for (const event of ['turbo:render', 'turbo:load']) document.addEventListener(event, resume);
     window.addEventListener('pageshow', () => {
       apply(GM_getValue(KEY, null));
@@ -366,7 +434,7 @@
 (() => {
   'use strict';
   if (window.top !== window || document.documentElement.hasAttribute('data-tt-extended-playlist')) return;
-  document.documentElement.setAttribute('data-tt-extended-playlist', '8.1.12');
+  document.documentElement.setAttribute('data-tt-extended-playlist', '8.1.14');
 
   const KEY = 'tt-extended-playlist-v1';
   const HISTORY_KEY = 'tt-extended-playlist-proposal-history-v1';
@@ -5537,3 +5605,316 @@ void(async()=>{
   for (const event of ['blur', 'pagehide']) window.addEventListener(event, release);
 })();
 });
+
+(() => {
+  'use strict';
+  if (window.top !== window || document.__ttSoloGhost) return;
+  document.__ttSoloGhost = true;
+
+  const ids = ['typing--game', 'typing-game'];
+  const rootSelector = ids.map(id => '[data-controller~="' + id + '"]').join(',');
+  const HISTORY = '/my/play_history';
+  const modes = { roma: 'ローマ字', kana: 'かな', flick: 'フリック' };
+  const positive = value => /^[1-9]\d*$/.test(String(value || '')) ? String(value) : '';
+  const num = value => (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) && Number.isFinite(Number(value)) ? Number(value) : null;
+  const text = node => (node?.textContent || '').replace(/\s+/g, ' ').trim();
+  const format = raw => (raw / 2000).toFixed(2);
+  const delta = raw => (raw > 0 ? '+' : '') + format(raw);
+  let state = null;
+
+  function localURL(href, base = location.href) {
+    if (!href) return null;
+    try {
+      const u = new URL(href, base);
+      return u.origin === location.origin && !u.username && !u.password ? u : null;
+    } catch { return null; }
+  }
+
+  function replayLink(href, movie, base) {
+    const u = localURL(href, base);
+    if (!u || u.pathname.replace(/\/$/, '') !== '/movie/show/' + movie) return '';
+    return /^ranking:([1-9]\d*)$/.exec(u.searchParams.get('replay') || '')?.[1] || '';
+  }
+
+  function historyEntries(doc, movie, base) {
+    const result = new Map();
+    for (const a of doc.querySelectorAll('a[href*="replay="]')) {
+      const id = replayLink(a.getAttribute('href'), movie, base);
+      if (!id || result.has(id)) continue;
+      let row = a.closest('tr,li,article,[data-movie-id],.play-history-item,.play-history-row,.history-item,.history-row,.card');
+      if (!row || row.querySelectorAll('a[href*="replay="]').length !== 1) {
+        row = a;
+        for (let el=a.parentElement, n=0; el && n<6 && el.tagName!=='BODY'; el=el.parentElement,n++) {
+          if(el.querySelectorAll('a[href*="replay="]').length!==1) break;
+          if(text(el).length>text(row).length) row=el;
+          if(/\d{1,2}[:/.年月-]\d{1,2}|\d+\.\d+/.test(text(row))) break;
+        }
+      }
+      const info = text(row);
+      result.set(id, { id, label: (info.slice(0,120) || '自分の履歴') + ' · #' + id });
+    }
+    return [...result.values()];
+  }
+
+  function nextHistory(doc, base) {
+    const here = new URL(base);
+    const page = Number(here.searchParams.get('page') || 1);
+    const links = [...doc.querySelectorAll('a[rel~="next"],link[rel~="next"],.pagination a[href],nav.pagination-plate a[href],.pager a[href],a[href*="page="]')];
+    for (const a of links) {
+      const u = localURL(a.getAttribute('href'), base);
+      if (u?.pathname !== HISTORY) continue;
+      if ((a.getAttribute('rel') || '').split(/\s+/).includes('next') || Number(u.searchParams.get('page')) === page + 1) return u.href;
+    }
+    return null;
+  }
+
+  function detailEntries(doc, movie) {
+    const result = new Map(), counts = new Map();
+    for (const b of doc.querySelectorAll('[data-movie-detail-ranking-id-param],a[href*="replay="]')) {
+      if (b.disabled || b.getAttribute('aria-disabled') === 'true') continue;
+      let row = b.closest('.ranking-row,.ranking-item,.ranking-entry,tr,li');
+      if(!row) {
+        for(let el=b.parentElement;el && el.tagName!=='BODY';el=el.parentElement) {
+          if(el.querySelectorAll('[data-movie-detail-ranking-id-param],a[href*="replay="]').length>1)break;
+          if(el.querySelector('.ranking-pos')){row=el;break;}
+        }
+      }
+      if (!row || !row.querySelector('.ranking-pos') && !row.closest('.ranking-body,[data-movie-detail-target~="tabPanel"],[data-movie-detail-target~="subTabPanel"]')) continue;
+      const id = positive(b.dataset.movieDetailRankingIdParam) || replayLink(b.getAttribute('href'), movie);
+      if (!id || result.has(id)) continue;
+      const panel = row.closest('[data-subtab],[data-tab],[role="tabpanel"],.ranking-body') || row.parentElement;
+      const seen = (counts.get(panel) || 0) + 1;
+      counts.set(panel, seen);
+      const rank = Number(text(row.querySelector('.ranking-pos')).match(/\d+/)?.[0] || seen);
+      if (!(rank >= 1 && rank <= 20) || seen > 20) continue;
+      const tags = [];
+      for (let el = row; el; el = el.parentElement) tags.push(el.dataset.tab, el.dataset.subtab, el.id, el.className);
+      const group = tags.join(' ').toLowerCase().match(/(?:^|[-_\s])(roma(?:ji)?|kana|flick)(?=$|[-_\s])/);
+      const type = group ? modes[group[1].replace('romaji','roma')] : '';
+      const name = text(row.querySelector('.ranking-name')) || text(row).slice(0,70) || 'ランキング';
+      const score = text(row.querySelector('.ranking-score'));
+      result.set(id,{id,label:[type, rank + '位', name, score && score + '点'].filter(Boolean).join(' · ')});
+    }
+    return [...result.values()];
+  }
+
+  function timeline(payload, movie) {
+    const meta = payload?.ranking || payload?.meta || {};
+    if (meta.movie_id != null && String(meta.movie_id) !== movie) throw Error('別の譜面の記録です。');
+    const rows = payload?.typing_log || payload?.log;
+    if (!Array.isArray(rows) || !rows.length) throw Error('この記録には再生できる打鍵ログがありません。');
+    const six = rows[0]?.length >= 6;
+    let previous = 0, previousTime = -Infinity;
+    const events = rows.map(row => {
+      if (!Array.isArray(row) || row.length < 3) throw Error('未対応のリプレイ形式です。');
+      const at = num(row[0]), score = num(row[2]);
+      if (at === null || score === null || at < previousTime) throw Error('時刻またはスコアを読み取れないリプレイです。');
+      const ok = six ? Number(row[5]) === 1 : score >= previous;
+      previous = score; previousTime = at;
+      return {at, score, ok, key:String(row[1] ?? '').slice(0,12)};
+    });
+    return {events, final:num(meta.score) ?? events[events.length-1].score, mode:modes[meta.typing_play_mode] || '', speed:num(meta.speed)};
+  }
+
+  function atTime(events, time) {
+    let lo = 0, hi = events.length;
+    while (lo < hi) {
+      const m = lo + Math.floor((hi-lo)/2);
+      if (events[m].at <= time) lo = m+1; else hi = m;
+    }
+    return lo;
+  }
+
+  function element(tag, label, cls) {
+    const el = document.createElement(tag);
+    if (label != null) el.textContent = label;
+    if (cls) el.className = cls;
+    if (tag === 'button') el.type = 'button';
+    return el;
+  }
+  function opt(value,label) {
+    const el = element('option',label); el.value = value; return el;
+  }
+  function msg(el,s) { if(el.textContent !== s) el.textContent = s; }
+
+  function setup(root, id, movie) {
+    const target = name => root.querySelector('[data-' + id + '-target~="' + name + '"]');
+    const ctx = {root, id, movie, dead:false};
+    const panel = element('details',null,'tt-ghost-picker'), summary = element('summary','リプレイと競う');
+    const controls = element('div',null,'tt-ghost-controls');
+    const source = element('select'), choices = element('select');
+    source.setAttribute('aria-label','リプレイの取得先');
+    choices.setAttribute('aria-label','競うリプレイを選択');
+    source.append(opt('mine','自分のプレイ履歴'), opt('rank','この譜面のランキング'));
+    const more = element('button','次の履歴を検索'), refresh = element('button','再読み込み');
+    const off = element('button','相手を解除');
+    const status = element('p','開くとこの譜面の記録を検索します。','tt-ghost-status');
+    status.setAttribute('role','status');
+    controls.append(source,choices,refresh,more,off); panel.append(summary,controls,status);
+    const hud = element('aside',null,'tt-ghost-hud'), badge = element('strong','リプレイ対戦'), scoreLine = element('div'), keys = element('div',null,'tt-ghost-keys');
+    keys.setAttribute('aria-label','相手の直近の打鍵');
+    hud.append(badge,scoreLine,keys); hud.hidden = true;
+    const end = element('p',null,'tt-ghost-end'); end.hidden = true;
+    let items = new Map(), next = null, visited = new Set(), loading = false, pending = null, ghost = null;
+    let listRequest = null, logRequest = null, timer = 0, lastIndex = -1, opened = false;
+    const cancelList = () => { listRequest?.abort(); listRequest = null; loading = false; };
+    const cancelLog = () => { logRequest?.abort(); logRequest = null; pending = null; };
+    function clearGhost() {
+      cancelLog(); ghost = null; lastIndex = -1; clearTimeout(timer);
+      hud.hidden = end.hidden = true; choices.value = ''; off.disabled = true;
+    }
+    function buttons(){
+      more.hidden = source.value !== 'mine' || !next;
+      more.disabled = loading; choices.disabled = loading || !items.size;
+      off.disabled = !pending && !ghost;
+    }
+    function add(list) {
+      for (const item of list) if (!items.has(item.id)) {
+        items.set(item.id,item); choices.append(opt(item.id,item.label));
+      }
+    }
+    async function read(path, signal, json = false, post = false){
+      const headers = {'X-Requested-With':'XMLHttpRequest',Accept:json?'application/json':'text/html'};
+      if(post) headers['X-CSRF-Token'] = document.querySelector('meta[name="csrf-token"]')?.content || '';
+      const r = await fetch(path,{method:post?'POST':'GET',headers,credentials:'same-origin',mode:'same-origin',signal});
+      if (!r.ok) {
+        if(r.status===401 || r.status===403) throw Error('ログイン状態またはリプレイの閲覧権限を確認してください。');
+        if(r.status===404 && post) throw Error('このリプレイは公開されていないか、保存されていません。');
+        throw Error('取得できませんでした（HTTP ' + r.status + '）。');
+      }
+      if (r.redirected && (/login|sign_in|signup/i.test(new URL(r.url).pathname) ||
+          (new URL(path,location.origin).pathname===HISTORY && new URL(r.url).pathname!==HISTORY))) throw Error('履歴を開けませんでした。ログイン後に再読み込みしてください。');
+      if (json) return r.json();
+      return new DOMParser().parseFromString(await r.text(),'text/html');
+    }
+    async function list(append=false){
+      cancelList(); const req = listRequest = new AbortController();
+      if(!append) {
+        clearGhost(); items = new Map(); choices.replaceChildren(opt('','記録を選択…'));
+        visited = new Set(); next = new URL(HISTORY,location.origin).href;
+      }
+      loading = true; buttons(); msg(status,'この譜面のリプレイを探しています…');
+      try {
+        if(source.value==='mine'){
+          for(let n=0;n<5 && next && !visited.has(next);n++) {
+            const url = next; const doc = await read(url,req.signal);
+            if(req.signal.aborted || ctx.dead) return;
+            visited.add(url); const found = historyEntries(doc,movie,url);
+            next = nextHistory(doc,url); if(visited.has(next)) next=null;
+            add(found);
+            if(found.length) break;
+          }
+          msg(status,'履歴を' + visited.size + 'ページ確認：この譜面のリプレイ ' + items.size + '件。' +
+            (next?' 続きは［次の履歴を検索］。':!items.size?' 再生リンクのある記録だけが対象です。':''));
+        } else {
+          next=null; const doc = await read('/movie/show/'+movie,req.signal);
+          if(req.signal.aborted || ctx.dead) return;
+          add(detailEntries(doc,movie));
+          msg(status,items.size?'入力方式別の上位20位から、再生できる記録を表示しています。':'上位20位に再生可能な記録が見つかりませんでした。');
+        }
+      } catch(e){ if(!req.signal.aborted) msg(status,e.message); }
+      finally{if(listRequest===req){loading=false;buttons();}}
+    }
+    function controller(){
+      const w = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+      try { return w.Stimulus?.getControllerForElementAndIdentifier(root,id); } catch { return null; }
+    }
+    async function select(){
+      const item=items.get(choices.value);
+      clearGhost();
+      if(!item) { msg(status,'相手を解除しました。'); return; }
+      choices.value=item.id; pending=item; const req = logRequest = new AbortController();
+      msg(status,'打鍵ログを読み込んでいます…');buttons();
+      try {
+        const payload=await read('/api/ranking/'+item.id+'/typing_log',req.signal,true,true);
+        if(req.signal.aborted || ctx.dead) return;
+        const track=timeline(payload,movie);
+        if(!controller()) throw Error('プレイヤーに接続できません。読み込み用スクリプトの @grant unsafeWindow を確認して、ページを再読み込みしてください。');
+        ghost={...track,item}; pending=null;lastIndex=-1;
+        badge.textContent='相手：'+item.label+[track.mode,track.speed===null?'':track.speed+'倍速'].filter(Boolean).map(s=>' · '+s).join('');
+        msg(status,'準備完了：'+item.label+'。いつもどおり表示方式を選んで開始してください。');
+        tick();
+      } catch(e){if(!req.signal.aborted){clearGhost();msg(status,e.message);}}
+      finally{if(!ctx.dead) buttons();}
+    }
+    function tick(){
+      clearTimeout(timer);
+      if(!ghost || ctx.dead || !root.isConnected) return;
+      const c=controller();
+      const stage=c?.stateValue;
+      const playing=stage==='playing'||stage==='paused', finished=stage==='finished';
+      hud.hidden=!playing; end.hidden=!finished;
+      if(c && (playing || finished)){
+        const n=c._playbackStarted ? atTime(ghost.events,Number(c.currentTime)||0) : 0;
+        const theirs=n?ghost.events[n-1].score:0, own=num(c.scoreController?.score);
+        const line=(a,b)=>'相手 '+format(a)+'　｜　あなた '+(b===null?'—':format(b))+'　｜　差 '+(b===null?'—':delta(b-a));
+        msg(scoreLine,line(theirs,own)+(stage==='paused'?'　⏸':''));
+        if(finished) msg(end,'リプレイ対戦結果：'+line(ghost.final,own));
+        if(lastIndex!==n) {
+          lastIndex=n;
+          const chars=ghost.events.slice(Math.max(0,n-24),n).map(entry=>element('span',entry.key===' '?'␣':entry.key,entry.ok?'':'tt-ghost-miss'));
+          keys.replaceChildren(...(chars.length?chars:[element('span','相手の打鍵待ち')]));
+        }
+      }
+      timer=setTimeout(tick,playing?50:250);
+    }
+    function mountUI(){
+      const mode=target('modeSelect'), play=target('playArea'), typing=target('typingArea'), result=target('resultCard') || target('resultOverlay');
+      if(mode && panel.parentNode!==mode) mode.append(panel);
+      if(typing && play?.contains(typing) && typing!==play) {
+        if(hud.nextElementSibling!==typing) typing.before(hud);
+      } else if(play && hud.parentNode!==play) play.prepend(hud);
+      if(result && end.parentNode!==result) result.append(end);
+    }
+    function destroy(){
+      ctx.dead=true;cancelList();clearGhost();panel.remove();hud.remove();end.remove();
+    }
+    for(const e of ['keydown','keyup']) panel.addEventListener(e,ev=>ev.stopPropagation());
+    choices.replaceChildren(opt('','記録を選択…'));next=null;buttons();
+    panel.addEventListener('toggle',()=>{if(panel.open&&!opened){opened=true;void list();}});
+    refresh.addEventListener('click',()=>void list());
+    more.addEventListener('click',()=>void list(true));
+    source.addEventListener('change',()=>void list());
+    choices.addEventListener('change',()=>void select());
+    off.addEventListener('click',()=>{clearGhost();msg(status,'相手を解除しました。');});
+    Object.assign(ctx,{mountUI,destroy,panel,hud,end});mountUI();return ctx;
+  }
+
+  function style(){
+    if(document.getElementById('tt-ghost-style'))return;
+    const s=element('style');s.id='tt-ghost-style';
+    s.textContent='.tt-ghost-picker,.tt-ghost-hud,.tt-ghost-end{box-sizing:border-box;padding:.6rem .85rem;margin:.5rem 0;border:1px solid var(--border-color,#706761);border-radius:.6rem;color:inherit;background:var(--card-bg,transparent);text-align:left}.tt-ghost-picker summary{cursor:pointer;font-weight:650}.tt-ghost-controls{display:flex;gap:.4rem;flex-wrap:wrap;margin:.55rem 0}.tt-ghost-controls select,.tt-ghost-controls button{max-width:100%;min-width:0;font:inherit;color:inherit;background:var(--card-bg,Canvas);border:1px solid #8887;border-radius:.4rem;padding:.25rem .5rem}.tt-ghost-status{font-size:.88em;margin:.35rem 0 0}.tt-ghost-hud strong{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.tt-ghost-keys{font-family:Consolas,monospace;white-space:pre;overflow:hidden;min-height:1.4em}.tt-ghost-miss{color:#e14747;text-decoration:line-through}.tt-ghost-hud[hidden],.tt-ghost-end[hidden],.tt-ghost-controls [hidden]{display:none!important}';
+    document.head.append(s);
+  }
+  function sync(){
+    const movie=/^\/play\/typing\/([1-9]\d*)\/?$/.exec(location.pathname)?.[1];
+    let root=movie && document.querySelector(rootSelector);
+    const id=root && ids.find(i=>root.matches('[data-controller~="'+i+'"]'));
+    if(root && (root.getAttribute('data-'+id+'-replay-mode-value')==='true' ||
+      (root.hasAttribute('data-'+id+'-movie-id-value') && root.getAttribute('data-'+id+'-movie-id-value')!==movie))) root=null;
+    if(state && (state.root!==root || state.movie!==movie)){state.destroy();state=null;}
+    if(!root || !document.head) return;
+    style();
+    if(!state)state=setup(root,id,movie);
+    else state.mountUI();
+  }
+  let observer;
+  function stop(){observer?.disconnect();if(state)state.destroy();state=null;}
+  function start(){
+    observer?.disconnect();sync();
+    if(!/^\/play\/typing\/\d+\/?$/.test(location.pathname)||!document.body)return;
+    const watch = rootSelector+','+ids.flatMap(id=>['modeSelect','playArea','typingArea','resultCard','resultOverlay'].map(k=>'[data-'+id+'-target~="'+k+'"]')).join(',');
+    observer=new MutationObserver(records=>{
+      if(state && (!state.root.isConnected || !state.panel.isConnected && state.root.querySelector('[data-'+state.id+'-target~="modeSelect"]')))return sync();
+      for(const r of records)for(const node of r.addedNodes){
+        if(node.nodeType===1 && (node.matches(watch)||node.querySelector(watch)))return sync();
+      }
+    });
+    observer.observe(document.body,{subtree:true,childList:true});
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
+  for(const e of ['turbo:load','turbo:render'])document.addEventListener(e,start);
+  document.addEventListener('turbo:before-cache',stop);
+  window.addEventListener('pageshow',start);
+  window.addEventListener('pagehide',stop);
+})();

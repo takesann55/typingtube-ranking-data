@@ -17,9 +17,17 @@
 
 ## 導入方法
 
+初めて導入する方には、TypingTube アシスト本体をGitHubから読み込む **Tampermonkey用の短いスクリプト** をおすすめします。
+
 1. ブラウザに [Tampermonkey](https://www.tampermonkey.net/) 拡張機能を追加します。
-2. [TypingTube アシストをインストール](https://raw.githubusercontent.com/takesann55/typingtube-ranking-data/main/TypingTube_Assist_Combined.user.js) を開き、Tampermonkey の確認画面でインストールします。
-3. [TypingTube](https://typing-tube.net/) を開きます。すでに開いている場合は、ページを再読み込みしてください。
+2. ChromeやEdgeでユーザースクリプトの実行許可を求められた場合は、Tampermonkeyのアイコンを右クリックして「拡張機能を管理」を開き、「ユーザースクリプトを許可」をオンにします。その項目がない場合の手順は [Tampermonkeyの実行許可ガイド](https://www.tampermonkey.net/faq.php?locale=ja&q=Q209) をご覧ください。
+3. **[TypingTube アシストをインストール](https://raw.githubusercontent.com/takesann55/typingtube-ranking-data/main/TypingTube_Assist_tamp.user.js)** を開き、Tampermonkeyの確認画面で「インストール」を押します。
+4. 下の「[更新について](#更新について)」を見ながら、Tampermonkeyで本体の更新間隔を設定します。
+5. [TypingTube](https://typing-tube.net/) を開きます。すでに開いている場合は、ページを再読み込みしてください。
+
+インストール画面が開かない場合は、[短いスクリプトのGitHubページ](./TypingTube_Assist_tamp.user.js) からコード全体をコピーできます。Tampermonkeyのアイコンから「新規スクリプトを追加」を開き、最初から入っているコードをすべて置き換えて保存してください。
+
+すでにTypingTube アシストが動いている場合は、そのまま使えます。短いスクリプトへ切り替える場合は、拡張プレイリストをバックアップし、Tampermonkeyで現在入っている「TypingTube アシスト」を開いてコード全体を置き換えてください。
 
 各機能は、曲ページや対戦ルーム、チャットなど、使える場所に表示されます。まずは好きな曲のページを開き、**「拡張プレイリストに保存」** から譜面を登録してみてください。保存した譜面は「あとでプレイ」や対戦ルームの曲検索から選べます。
 
@@ -30,10 +38,17 @@
 - **ルームへの曲の提案やリアクションの一括購入**はTypingTubeに送信されます。自動提案を使うときはフォルダ内から選択して送信する曲数を、購入するときは個数と必要なBeatを確認してください。
 
 ## 更新について
-**Tampermonkeyを使用する場合は、Tampermonkeyの上級者設定から、外部ストレージ監視間隔を"常時"にしておくことをお勧めします。**
-[スクリプト本体](./TypingTube_Assist_Combined.user.js) には、このリポジトリを更新先として指定しています。Tampermonkeyから新しいバージョンの有無を確認できます。
 
-TypingTube 側の仕様変更により、一部の機能が一時的に使えなくなる場合があります。動作が変わったときは、まずスクリプトの更新を確認し、対象のページを再読み込みしてください。
+短いスクリプトは、GitHubにある [スクリプト本体](./TypingTube_Assist_Combined.user.js) を `@require` で読み込みます。本体の更新を自動で確認するには、次のように設定します。
+
+1. ブラウザ右上のTampermonkeyアイコンをクリックし、「ダッシュボード」を開きます。アイコンが見当たらない場合は、ブラウザの拡張機能メニューからTampermonkeyを選んでください。
+2. 上部の「設定」タブを開き、「設定のモード」を「上級者」に変更します。
+3. 下へスクロールして「外部」の「更新間隔」を「常に」にします。「保存」ボタンが表示された場合は押してください。英語表示では「Settings」→「Config mode」で「Advanced」、続いて「Externals」の「Update Interval」で「Always」です。
+4. 「インストール済みのユーザースクリプト」で「TypingTube アシスト」が有効になっていることを確認し、TypingTubeのページを再読み込みします。
+
+「常に」はTampermonkey全体の設定です。ほかのスクリプトが読み込む外部ファイルにも適用されます。本体の更新直後は保存済みの版で動くことがあります。新しい版に切り替わらないときは、少し待ってからTypingTubeをもう一度再読み込みしてください。
+
+TypingTube 側の仕様変更により、一部の機能が一時的に使えなくなる場合があります。動作が変わったときは、まず対象のページを再読み込みしてください。
 もし不具合を発見したら、 takesann75@gmail.com までよろしくお願いします。改善の役に立ちます。
 
 この文章生成には一部ChatGPTを使用しています。疑問点などもぜひ上記メールアドレスに問い合わせてください。

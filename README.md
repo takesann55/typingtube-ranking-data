@@ -18,7 +18,7 @@
 ## 導入方法
 
 1. ブラウザに [Tampermonkey](https://www.tampermonkey.net/) 拡張機能を追加します。
-2. [TypingTube アシストをインストール](https://raw.githubusercontent.com/takesann55/typingtube-ranking-data/main/TypingTube_Assist_Combined.user.js) を開き、Tampermonkey の確認画面でインストールします。
+2. [TypingTube アシストをインストール](https://raw.githubusercontent.com/takesann55/typingtube-ranking-data/main/TypingTube_Assist_tamp.user.js) を開き、Tampermonkey の確認画面でインストールします。
 3. [TypingTube](https://typing-tube.net/) を開きます。すでに開いている場合は、ページを再読み込みしてください。
 
 各機能は、曲ページや対戦ルーム、チャットなど、使える場所に表示されます。まずは好きな曲のページを開き、**「拡張プレイリストに保存」** から譜面を登録してみてください。保存した譜面は「あとでプレイ」や対戦ルームの曲検索から選べます。

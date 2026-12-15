@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         TypingTube アシスト
 // @namespace    https://typing-tube.net/
-// @version      8.1.16
-// @description  チャット識別・フォロー、ユーザーのオンライン確認・ブロック関連機能・コメントリアクション表示切替・コメントメニュー・ライブリアクション・過去ランキングから検索・拡張プレイリスト・対戦ルームの欄の並べ替え・プレイ中のフォーカス・かな表示ガイド・個人練習の入力切替・ローマ字見本のフォント設定・個人プレイのリプレイ対戦
+// @version      8.2.0
+// @description  ユーザー識別カラー・フォロー、ブロックユーザー表示・コメントリアクション表示切替・ライブリアクション一括送信・過去ランキングから検索・拡張プレイリストの追加・プレイ中のフォーカス・tabキーでかな入力に切り替え・等幅フォント設定・リプレイ対戦・全体チャットの右側表示・ルーム設定プリセット・更新案内
 // @match        https://typing-tube.net/*
 // @match        https://www.typing-tube.net/*
 // @grant        GM_xmlhttpRequest
@@ -18,6 +18,58 @@
 // @homepageURL  https://github.com/takesann55/typingtube-ranking-data
 // @run-at       document-start
 // ==/UserScript==
+
+(() => {
+  'use strict';
+  const TT_RELEASE = {
+    version: '8.2.0',
+    updatedAt: '2026y/12m/15d JST 12:00',
+    changes: [
+      'ライブイベントの仕様変更に伴い、リアクションをまとめて送る機能の改善をしました。',
+      'ルーム一覧の右側で全体チャットを広く読めます。狭い画面では下に表示します',
+      '曲・単語帳ごとにルーム作成時のプリセット設定を保存できます。さらに、次回の初期設定を選べます。',
+      '設定 → その他に、「前回の自分と競う」を追加、「プレイ時のフォントの変更オプション」と移動しました。(試験的)デフォルトではOFFになっています。ぜひ試してみてください',
+      'この更新内容ウィンドウは、今後、新しいバージョンを初めて開いたときに一度だけお知らせします。'
+    ]
+  };
+  if(window.top!==window || document.__ttReleaseInstalled)return;
+  document.__ttReleaseInstalled=true;
+  const key='tt-assist-notice:'+TT_RELEASE.version;
+  let shown=false;
+  function render(){
+    if(shown || !document.body || document.hidden || document.documentElement.hasAttribute('data-turbo-preview') || GM_getValue(key,false))return;
+    const host=document.createElement('div');
+    host.id='tt-release-notice';host.setAttribute('data-turbo-temporary','');
+    const root=host.attachShadow({mode:'open'});
+    root.innerHTML=`<style>
+      :host{all:initial;position:fixed;z-index:2147483600;top:max(12px,env(safe-area-inset-top));right:14px;width:min(408px,calc(100vw - 28px));font:14px/1.6 system-ui,sans-serif;color:#f7f6f5}
+      section{box-sizing:border-box;max-height:calc(100dvh - 32px);overflow:auto;overscroll-behavior:contain;padding:18px 20px;background:#1d1c21;border:1px solid #59525a;border-radius:14px;box-shadow:0 9px 38px #0007}
+      h2{margin:0 24px 0 0;font-size:17px}time{font-size:12px;color:#cbc6c3}
+      b{color:#ff9d51}ul{padding:0 0 0 1.35em;margin:13px 0}li{margin:6px 0;white-space:pre-line;overflow-wrap:anywhere}li::marker{color:#ff9d51}
+      button{border:0;border-radius:7px;font:inherit;font-weight:650;cursor:pointer}
+      #done{display:block;margin-left:auto;padding:5px 20px;background:#ffa257;color:#20160f}
+      #close{position:absolute;top:12px;right:13px;color:inherit;font-size:19px;background:none}
+    </style><section role="dialog" aria-labelledby="title"><button id="close" type="button" aria-label="閉じる">×</button><h2 id="title">TypingTube アシスト <b></b></h2><time></time><ul></ul><button id="done" type="button">理解した。閉じる</button></section>`;
+    root.querySelector('b').textContent='v'+TT_RELEASE.version;
+    root.querySelector('time').textContent='更新：'+TT_RELEASE.updatedAt;
+    for(const note of TT_RELEASE.changes){
+      const li=document.createElement('li');li.textContent=note;root.querySelector('ul').append(li);
+    }
+    for(const b of root.querySelectorAll('button'))b.addEventListener('click',()=>host.remove());
+    root.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape')host.remove();});
+    document.body.append(host);
+    shown=true;
+    GM_setValue(key,true);
+  }
+  function show(){
+    if(shown || document.hidden || GM_getValue(key,false))return;
+    if(navigator.locks?.request)navigator.locks.request(key,render).catch(render);
+    else render();
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',show,{once:true});else show();
+  document.addEventListener('visibilitychange',show);
+  document.addEventListener('turbo:load',show);
+})();
 
 (() => {
   'use strict';
@@ -188,7 +240,7 @@
         header strong { font-size: 16px; }
         #close { font: 20px/1 system-ui; padding: 3px 6px; background: transparent; border-color: transparent; }
         .on { margin: 11px 0; cursor: pointer; font-weight: 600; }
-        #enable { width: 17px; height: 17px; margin: 0; accent-color: #ff963c; }
+        #enable, #previous { width: 17px; height: 17px; margin: 0; accent-color: #ff963c; }
         fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
         fieldset:disabled { opacity: .55; }
         fieldset label { display: grid; gap: 4px; font-size: 13px; }
@@ -210,16 +262,28 @@
         <fieldset id="fields">
           <label>フォント<select id="font"></select></label>
           <div class="metrics">
-            <label>文字サイズ (px)<input id="size" type="number" placeholder="標準" min="8" max="96" step="0.1"></label>
-            <label>文字間隔 (px)<input id="spacing" type="number" placeholder="標準" min="-3" max="20" step="0.1"></label>
+            <label>文字サイズ(px)<input id="size" type="number" placeholder="標準" min="8" max="96" step="0.1"></label>
+            <label>文字間隔(px)<input id="spacing" type="number" placeholder="標準" min="-3" max="20" step="0.1"></label>
           </div>
         </fieldset>
-        <small>空欄はサイトの設定を使います。未インストールのフォントは、別の等幅フォントで表示します。</small>
+        <small>空欄の場合はサイトで指定されている設定を使います。未インストールのフォントは、別の等幅フォントで表示します。</small>
         <div id="sample" aria-label="表示サンプル"><span>typing</span>Tube iIl1 Wm0</div>
-        <small>かな表示では下の英字、ローマ字表示ではメイン行の英字に適用します。大文字にしても入力判定は変わりません。</small>
+        <small>大文字にしても入力判定は変わりません。</small>
         <footer><button type="button" id="reset">初期設定に戻す</button><span id="status" role="status">変更は自動保存</span></footer>
-      </section>`;
+      </section>
+      <label class="on" style="color:var(--text-primary,#aaa)"><input type="checkbox" id="previous">曲のオンライン対戦で前回の自分と競う</label>
+      <small id="previous-status">この譜面の最新のリプレイをプレイ欄の上に表示します。</small>`;
     const byId = id => root.getElementById(id);
+    const previous=byId('previous'), replayKey='tt-battle-previous-v1';
+    previous.checked=GM_getValue(replayKey,false)===true;
+    previous.addEventListener('change',()=>{
+      try{
+        GM_setValue(replayKey,previous.checked);
+        for(const ui of options.values())ui.host.shadowRoot.getElementById('previous').checked=previous.checked;
+        document.dispatchEvent(new Event('tt-assist-battle-replay'));
+        byId('previous-status').textContent=previous.checked?'オン：曲ごとに前回の記録を検索します。':'オフ：オンライン対戦では履歴を検索、表示しません。:デフォルト';
+      }catch{previous.checked=!previous.checked;byId('previous-status').textContent='保存できませんでした。';}
+    });
     const toggle = byId('toggle'), panel = byId('panel'), enable = byId('enable');
     const font = byId('font'), size = byId('size'), spacing = byId('spacing'), status = byId('status');
     for (const upper of [false, true]) {
@@ -410,6 +474,9 @@
       apply(GM_getValue(KEY, null));
       resume();
     });
+    GM_addValueChangeListener('tt-battle-previous-v1',(_k,_old,value,remote)=>{
+      if(remote)for(const ui of options.values())ui.host.shadowRoot.getElementById('previous').checked=value===true;
+    });
     GM_addValueChangeListener(KEY, (_key, _old, value, remote) => {
       if (remote) apply(value);
     });
@@ -435,7 +502,7 @@
 (() => {
   'use strict';
   if (window.top !== window || document.documentElement.hasAttribute('data-tt-extended-playlist')) return;
-  document.documentElement.setAttribute('data-tt-extended-playlist', '8.1.16');
+  document.documentElement.setAttribute('data-tt-extended-playlist', '8.2.0');
 
   const KEY = 'tt-extended-playlist-v1';
   const HISTORY_KEY = 'tt-extended-playlist-proposal-history-v1';
@@ -664,7 +731,7 @@
   function validate(raw) {
     if (raw?.format !== 'tt-extended-playlist' || raw.version !== 1 ||
         !Array.isArray(raw.folders) || !Array.isArray(raw.songs)) {
-      throw new Error('拡張プレイリストのバックアップ形式を確認してください。');
+      throw new Error('タイプエラー　拡張プレイリストのバックアップ形式を確認してください。');
     }
     const folders = new Map();
     for (const f of raw.folders) {
@@ -823,7 +890,7 @@
 
   function recordProposal(scope, song) {
     return changeHistory(scope, history => [...history, { id: song.id, title: song.title }], true)
-      .catch(error => console.warn('提案履歴を保存できませんでした。', error));
+      .catch(error => console.warn('保存できませんでした。再度試行してください', error));
   }
 
   function tabPreferences() {
@@ -883,7 +950,7 @@
   function breadcrumb(db, id, open) {
     const nav = el('nav', 'tt-pl-breadcrumb');
     nav.setAttribute('aria-label', 'フォルダの場所');
-    const entries = [{ id: ROOT, name: '一番上' }, ...trailOf(db, id)];
+    const entries = [{ id: ROOT, name: 'root' }, ...trailOf(db, id)];
     for (const [index, folder] of entries.entries()) {
       if (index) {
         const separator = el('span', '', '›');
@@ -914,43 +981,43 @@
   }
 
   async function createFolder(ctx) {
-    const name = textValue(window.prompt('新しいフォルダ名（80文字まで）'), 80);
+    const name = textValue(window.prompt('新しいフォルダ名'), 80);
     if (!name) return;
     const parent = ctx.folder;
     const id = `f-${crypto.randomUUID()}`;
     await change(db => {
       needFolder(db, parent);
-      if (sameName(db, parent, name)) throw new Error('同じ場所にその名前のフォルダがあります。');
+      if (sameName(db, parent, name)) throw new Error('同名のフォルダが存在するため保存できません');
       db.folders.push({ id, parent, name });
     });
     openFolder(ctx, id);
-    say(ctx, 'フォルダを作成しました。');
+    say(ctx, 'フォルダを作成しました');
   }
 
   async function renameFolder(ctx, folder) {
-    const name = textValue(window.prompt('フォルダ名を変更（80文字まで）', folder.name), 80);
+    const name = textValue(window.prompt('フォルダ名を変更', folder.name), 80);
     if (!name || name === folder.name) return;
     await change(db => {
       const current = db.folders.find(f => f.id === folder.id);
-      if (!current) throw new Error('フォルダが見つかりません。');
-      if (sameName(db, current.parent, name, current.id)) throw new Error('同じ場所にその名前のフォルダがあります。');
+      if (!current) throw new Error('フォルダが見つかりませんでした。');
+      if (sameName(db, current.parent, name, current.id)) throw new Error('同名のフォルダが存在するため保存できません');
       current.name = name;
     });
-    say(ctx, 'フォルダ名を変更しました。');
+    say(ctx, 'フォルダ名を変更しました');
   }
 
   async function deleteFolder(ctx, folder) {
     if (readDb().folders.some(f => f.parent === folder.id)) {
-      throw new Error('先に子フォルダを移動または削除してください。');
+      throw new Error('子フォルダを移動／削除してください');
     }
-    if (!window.confirm(`「${folder.name}」を削除しますか？ 譜面の保存は残ります。`)) return;
+    if (!window.confirm(`「${folder.name}」を削除しますか? 譜面の保存は残ります。`)) return;
     await change(db => {
-      if (db.folders.some(f => f.parent === folder.id)) throw new Error('子フォルダがあります。');
+      if (db.folders.some(f => f.parent === folder.id)) throw new Error('子フォルダがあります');
       db.folders = db.folders.filter(f => f.id !== folder.id);
       for (const song of db.songs) song.folders = song.folders.filter(id => id !== folder.id);
     });
     openFolder(ctx, folder.parent);
-    say(ctx, 'フォルダを削除しました。');
+    say(ctx, 'フォルダを削除しました');
   }
 
   function possibleParent(db, id, candidate) {
@@ -974,11 +1041,11 @@
       await change(current => {
         const next = current.folders.find(f => f.id === folder.id);
         if (!next || !possibleParent(current, next.id, here)) throw new Error('その場所には移動できません。');
-        if (sameName(current, here, next.name, next.id)) throw new Error('移動先に同じ名前のフォルダがあります。');
+        if (sameName(current, here, next.name, next.id)) throw new Error('同名のフォルダが存在するため保存できません');
         next.parent = here;
       });
       openFolder(ctx, folder.id);
-      say(ctx, 'フォルダを移動しました。');
+      say(ctx, 'フォルダを移動しました');
     }));
     move.disabled = here === folder.parent;
     controls.append(move, button('キャンセル', () => openFolder(ctx, folder.id)));
@@ -1018,12 +1085,12 @@
       path.setAttribute('aria-current', 'location');
       const back = button('戻す', () => { if (folder) open(folder.parent); }, 'tt-pl-btn tt-pl-picker-back');
       back.disabled = !folder;
-      back.setAttribute('aria-label', 'ひとつ上の階層に戻す');
+      back.setAttribute('aria-label', 'フォルダを閉じる');
       nav.append(back, path);
       const choices = el('div', 'tt-pl-picker-children tt-pl-choices');
       const summary = el('p', 'tt-pl-note');
       const update = () => {
-        summary.textContent = state.chosen.size ? `${state.chosen.size}個のフォルダを選択中（複数可）` : '選択なし：一番上に未分類で保存';
+        summary.textContent = state.chosen.size ? `${state.chosen.size}個のフォルダを選択中` : '選択なしでも保存可能です';
       };
       const choose = (id, label) => checkbox(label, state.chosen.has(id), on => {
         if (on) state.chosen.add(id); else state.chosen.delete(id);
@@ -1031,7 +1098,7 @@
       });
       if (folder) choices.append(choose(folder.id, 'このフォルダに登録'));
       for (const child of children(db, here)) choices.append(folderRow(child, open, choose(child.id, child.name)));
-      if (!db.folders.length) choices.append(el('p', 'tt-pl-note', 'フォルダは「選択」タブの「新規フォルダ」から作れます。'));
+      if (!db.folders.length) choices.append(el('p', 'tt-pl-note', 'フォルダは「選択」タブの「新規フォルダ」から作成可能です'));
       const controls = el('div', 'tt-pl-toolbar');
       const save = button(saved ? '登録先を保存' : 'この譜面を保存', act(ctx, async () => {
         if (state.saving) return;
@@ -1082,7 +1149,7 @@
     const dest = ctx.folder;
     ctx.content.append(el('p', 'tt-pl-note', `残したい譜面を選択してください。保存先：${dest ? pathOf(db, dest) : '未分類'}`));
     if (state.loading) {
-      ctx.content.append(el('p', 'tt-pl-note', '標準の「あとでプレイ」を読み込み中…'));
+      ctx.content.append(el('p', 'tt-pl-note', '標準機能「あとでプレイ」を読み込み中…'));
       return;
     }
     if (state.error) {
@@ -1099,7 +1166,7 @@
         for (const song of selected) storeSong(current, song, dest);
       });
       openFolder(ctx, ctx.folder);
-      say(ctx, `${selected.length}件を保存しました。`);
+      say(ctx, `${selected.length}件を保存`);
     }));
     const available = state.movies.filter(s => !saved.has(s.id) || (dest && !saved.get(s.id).folders.includes(dest)));
     const update = () => {
@@ -1125,7 +1192,7 @@
   }
 
   async function addById(ctx) {
-    const value = window.prompt('譜面ID、または TypingTube の譜面URLを入力してください。');
+    const value = window.prompt('譜面ID(値のみ)またはTypingTubeの譜面URLを入力してください');
     if (value === null) return;
     const id = movieId(value) || linkedMovieId(value);
     if (!id) throw new Error('譜面IDまたはURLを確認してください。');
@@ -1156,7 +1223,7 @@
     if (!window.confirm(`拡張プレイリストをバックアップで上書きしますか？ 譜面${restored.songs.length}件・フォルダ${restored.folders.length}個`)) return;
     await change(() => restored);
     openFolder(ctx, ROOT);
-    say(ctx, 'バックアップを復元しました。');
+    say(ctx, 'バックアップが上書きされました');
   }
 
   function normalize(value) {
@@ -1294,7 +1361,7 @@
 
   function requireRoom(ctx) {
     if (!ctx.roomId || !ctx.panel.isConnected || roomIdFor(ctx.host) !== ctx.roomId) {
-      throw new Error('対戦ルームを開き直してからお試しください。');
+      throw new Error('対戦ルームを開き直してから使用してください');
     }
     return `/api/battle_rooms/${ctx.roomId}`;
   }
@@ -1347,7 +1414,7 @@
     const endpoint = requireRoom(ctx);
     const scope = historyScope;
     const csrf = document.querySelector('meta[name="csrf-token"]')?.content;
-    if (!csrf) throw new Error('提案するには、ログインした状態でページを読み直してください。');
+    if (!csrf) throw new Error('ログインした状態でページを読み直してください。');
     const body = { movie_id: song.id };
     const modal = ctx.host.closest(MODAL);
     const room = ctx.host.closest(ROOM_CONTROLLER);
@@ -1362,7 +1429,7 @@
         headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
         body: JSON.stringify(body)
       });
-      if (response.redirected) throw new Error('提案するには、ログインした状態でページを読み直してください。');
+      if (response.redirected) throw new Error('ログインした状態でページを読み直してください。');
       if (!response.ok) {
         const error = await response.json().catch(() => null);
         const message = textValue(error?.error, 500) || textValue(error?.message, 500) ||
@@ -1494,7 +1561,7 @@
 
   function attachSongPicker(ctx, actions, song, db, kind, saved) {
     const popupId = `${ctx.uid}-picker-${song.id}`;
-    const trigger = iconButton(`「${song.title}」の登録先を選ぶ`, el('span', '', '📁'), () => {
+    const trigger = iconButton(`「${song.title}」の登録先`, el('span', '', '📁'), () => {
       if (activePicker?.trigger === trigger) { closePicker(ctx); return; }
       closePicker();
       const popup = el('div', 'tt-pl-panel tt-pl-flyout');
@@ -1540,7 +1607,7 @@
     actions.append(iconButton(`「${song.title}」を拡張プレイリストから削除`, el('i', 'bi bi-trash'), act(ctx, async () => {
       if (!window.confirm(`「${song.title}」を拡張プレイリストとすべての登録先から削除しますか？`)) return;
       await change(current => { current.songs = current.songs.filter(s => s.id !== song.id); });
-      say(ctx, '拡張プレイリストから削除しました。');
+      say(ctx, '削除されました。');
     }), 'tt-pl-trash'));
     return row;
   }
@@ -1595,7 +1662,7 @@
       ctx.remote?.request.abort();
       ctx.remote = null;
       redraw(ctx);
-      if (manual) say(ctx, '曲名・URL・譜面IDのいずれかを入力してください。');
+      if (manual) say(ctx, '曲名・曲URL・譜面IDのいずれかを入力');
       return;
     }
     if (ctx.remote?.label === value && (ctx.remote.loading || !manual)) return;
@@ -1653,8 +1720,8 @@
     const dest = ctx.folder;
     ui.destination.textContent = `登録先：${dest ? pathOf(db, dest) : '未分類'}。📁から別の場所も選べます。`;
     const { label, movies, error, loading } = ctx.remote || {};
-    ui.status.textContent = ui.timer !== null ? '入力が止まったら検索します…' : !movies ?
-      '曲名や譜面IDを入力すると自動で検索します。' : loading ? '曲を検索中…' : error || `「${label}」の検索結果：${movies.length}件`;
+    ui.status.textContent = ui.timer !== null ? 'ワード入力後、検索します…' : !movies ?
+      '曲名や譜面IDを入力の入力後、自動で検索します。' : loading ? '検索中…' : error || `「${label}」の検索結果：${movies.length}件`;
     ui.list.replaceChildren();
     ui.list.hidden = !movies?.length || loading || !!error;
     if (ui.list.hidden) return;
@@ -1712,7 +1779,7 @@
     batch.cancelled = true;
     syncProposalButtons(ctx);
     ctx.randomChoice?.syncControls?.();
-    if (announce) batchStatus(ctx, batch, '残りの曲の自動提案を停止します。');
+    if (announce) batchStatus(ctx, batch, '自動提案を停止');
   }
 
   async function runRandomBatch(ctx, batch) {
@@ -1734,7 +1801,7 @@
           if (await proposeSong(ctx, song, batch)) sent++;
           else skipped++;
         } catch (error) {
-          failure = `「${song.title}」の提案で停止しました：${error?.message || '送信できませんでした。'}`;
+          failure = `「${song.title}」からの提案を停止しました：${error?.message || '送信できませんでした。'}`;
           break;
         }
       }
@@ -1743,8 +1810,8 @@
       syncProposalButtons(ctx);
       ctx.randomChoice?.syncControls?.();
       const left = total - sent - skipped;
-      const summary = `${sent}/${total}曲提案完了しました。${skipped ? `履歴から${skipped}曲をスキップしました。` : ''}`;
-      const reason = failure || (left ? '残りの自動提案を停止しました。' : '');
+      const summary = `${sent}/${total}曲提案完了 ${skipped ? `履歴から${skipped}曲がスキップされました` : ''}`;
+      const reason = failure || (left ? '残りの自動選曲提案を停止しました。' : '');
       batchStatus(ctx, batch, `${summary}${reason}`);
     }
   }
@@ -1777,8 +1844,8 @@
         refreshSources();
       });
     }
-    choices.append(sourceLabel(ctx.folder, ctx.folder === ROOT ? '一番上の未分類曲' : '現在のフォルダ直下の曲'));
-    if (folders.length) choices.append(choice('チェックした子フォルダの下の階層も含める', state.nested, on => {
+    choices.append(sourceLabel(ctx.folder, ctx.folder === ROOT ? '未分類曲' : '今開いているフォルダの曲'));
+    if (folders.length) choices.append(choice('選択したフォルダ内のフォルダも選択する', state.nested, on => {
       state.nested = on;
       rememberRandomSetting('nested', on);
       refreshSources();
@@ -1790,7 +1857,7 @@
     number.min = '1';
     number.step = '1';
     number.value = String(saved.count);
-    number.setAttribute('aria-label', '選曲する曲数');
+    number.setAttribute('aria-label', 'ランダム選曲数');
     label.append(el('span', '', '曲数'), number);
     const settings = el('label', 'tt-pl-random-count');
     const gap = el('input', 'form-input');
@@ -1813,12 +1880,12 @@
     let resettingHistory = false;
     const historyReset = button('履歴をリセット', act(ctx, async () => {
       if (ctx.randomBatch || resettingHistory || !proposalHistory.length) return;
-      if (!window.confirm('この拡張の提案履歴をリセットしますか？')) return;
+      if (!window.confirm('提案履歴をリセットしますか?')) return;
       resettingHistory = true;
       const scope = historyScope;
       state.syncControls();
       try {
-        if (await changeHistory(scope, () => [])) say(ctx, '提案履歴をリセットしました。');
+        if (await changeHistory(scope, () => [])) say(ctx, 'リセットしました。');
       } finally {
         resettingHistory = false;
         state.syncControls();
@@ -1841,11 +1908,11 @@
     async function draw() {
       if (!number.isConnected || ctx.panel.hidden || ctx.host.hidden || ctx.host.classList.contains('is-hidden') || ctx.randomBatch || resettingHistory) return;
       const n = randomSongCount(number.value);
-      if (n === null) throw new Error('曲数に1以上の整数を入力してください。');
+      if (n === null) throw new Error('曲数には自然数を入力してください。');
       rememberRandomSetting('count', n);
       setGap(gap.value);
       const send = ctx.roomId && state.auto;
-      if (send && ctx.proposals.size) throw new Error('送信中の提案が完了してからもう一度押してください。');
+      if (send && ctx.proposals.size) throw new Error('送信中の提案が完了してから実行してください');
       const drawn = sampleSongs(pool, n);
       say(ctx, '');
       state.drawn = drawn;
@@ -1899,7 +1966,7 @@
       pool = eligible.filter(song => !recentProposals.has(song.id));
       const excluded = eligible.length - pool.length;
       status.textContent = !state.selected.size ? '選曲元にチェックを入れてください。' : (pool.length ? `候補は${pool.length}曲です。` : '選曲できる曲がありません。') +
-        (excluded ? ` 最近の提案履歴から${excluded}曲を除外しました。` : '');
+        (excluded ? ` 直近の提案履歴から${excluded}曲を除外しました。` : '');
       state.syncControls();
       updateHistoryList();
     };
@@ -1921,10 +1988,10 @@
       say(ctx, '');
       state.syncHistory();
     }
-    options.append(controls, el('p', 'tt-pl-note', ctx.roomId ? '曲数欄でEnter：選曲。「自動で提案」がオンなら続けて送信します。' : '曲数欄でEnterを押すと選曲します。'),
+    options.append(controls, el('p', 'tt-pl-note', ctx.roomId ? '曲数欄でEnterで選曲。「自動で提案」がオンなら続けて対戦ルームに送信します。' : '曲数欄でEnterで選曲'),
       el('p', 'tt-pl-note', folders.length ? 'このフォルダの曲や、下の一覧でチェックしたフォルダから選びます。' :
-      'チェックした選曲元から、指定した曲数をランダムに選びます。'), choices, settings,
-      el('p', 'tt-pl-note', 'ランダム選曲の候補から直近の提案を除外します。0で無効。'), historyActions, historyList, status, result);
+      'チェックしたフォルダから指定した曲数をランダムに選びます。'), choices, settings,
+      el('p', 'tt-pl-note', 'ランダム選曲の候補から直近の提案を除外する曲数を指定します。0で無効。'), historyActions, historyList, status, result);
     panel.append(options, preview);
     state.syncHistory();
     state.syncResult();
@@ -1943,7 +2010,7 @@
         ctx.moveFolder = folder.parent;
         selectView(ctx, 'move');
       }), button('フォルダを削除', act(ctx, () => deleteFolder(ctx, folder))));
-    const toggle = button(ctx.randomVisible ? 'ランダム選曲ツールを非表示' : 'ランダム選曲ツールを表示', act(ctx, () => {
+    const toggle = button(ctx.randomVisible ? '選曲ツールを　開く' : '選曲ツールを閉じる', act(ctx, () => {
       const show = !ctx.randomVisible;
       GM_setValue(RANDOM_VISIBLE_KEY, show);
       ctx.randomVisible = show;
@@ -1974,7 +2041,7 @@
       .sort((a, b) => b.savedAt - a.savedAt || a.title.localeCompare(b.title, 'ja'));
     if (!stored.length) {
       if (childFolders.length) ctx.content.append(list);
-      ctx.content.append(el('p', 'tt-pl-note', folder ? 'このフォルダに登録された譜面はありません。' : '一番上に未分類の譜面はありません。'));
+      ctx.content.append(el('p', 'tt-pl-note', folder ? 'このフォルダに登録された譜面はありません。' : '未分類の譜面はありません'));
       return;
     }
     const tools = el('div', 'tt-pl-toolbar');
@@ -2019,7 +2086,7 @@
     ctx.content.append(el('p', 'tt-pl-note', `取り込み・ID指定の保存先：${pathOf(db, ctx.folder) || '未分類'}`), menu);
     if (ctx.view === 'import') {
       renderImport(ctx, db);
-      ctx.content.append(button('取り込みを閉じる', () => selectView(ctx, 'more')));
+      ctx.content.append(button('閉じる', () => selectView(ctx, 'more')));
     }
   }
 
@@ -2105,7 +2172,7 @@
       content.setAttribute('role', 'tabpanel');
       const nav = el('div', 'tt-pl-tabs');
       nav.setAttribute('role', 'tablist');
-      nav.setAttribute('aria-label', '拡張プレイリストの操作');
+      nav.setAttribute('aria-label', '操作');
       ctx.innerTabs = new Map();
       for (const [index, [view, label]] of VIEWS.entries()) {
         const tab = button(label, () => selectView(ctx, view));
@@ -2546,8 +2613,8 @@ html[data-tt-hide-chat-reactions] :is(
   padding: 8px 10px;
   border: 1px solid #6b7280;
   border-radius: 6px;
-  background: #f4f8fc;
-  color: #111827;
+  background: var(--card-bg,#f4f8fc);
+  color: var(--text-primary,#111827);
   font-size: 0.82rem;
 }
 .tt-reaction-quantity-label {
@@ -2574,11 +2641,11 @@ html[data-tt-hide-chat-reactions] :is(
 }
 .tt-reaction-quantity-status {
   min-width: 6em;
-  color: #256029;
+  color: inherit;
   font-weight: 600;
 }
 .tt-reaction-quantity-status.is-error {
-  color: #b42318;
+  color: #e26352;
 }
 .tt-reaction-quantity-controls.is-sending {
   opacity: 0.7;
@@ -2917,7 +2984,7 @@ function applyBlockState(message,userId) {
     button.textContent=blocked?"ブロック解除":"ブロック";
     button.classList.toggle("is-blocked",blocked);
     button.setAttribute("aria-pressed",String(blocked));
-    button.title=blocked?"このユーザーのブロックを解除します":"このユーザーのチャット発言を非表示にします";
+    button.title=blocked?"このユーザーのブロックを解除":"このユーザーのチャットを非表示にします";
   }
 }
 
@@ -2960,7 +3027,7 @@ function rememberUserName(userId,userNameElement) {
       GM_setValue(USER_NAMES_STORAGE_KEY,{...(savedNames&&typeof savedNames==="object"?savedNames:{}),[key]:originalName});
     }
   }catch(error){
-    console.warn("TypingTubeのユーザー名を保存できませんでした。",error);
+    console.warn("独自ユーザー名を保存できませんでした。",error);
   }
 }
 
@@ -3094,7 +3161,7 @@ function createUserListItem(userId,type) {
   const status=document.createElement("span");
   status.className=isUserOnline(userId)?"tt-user-online-status is-online":"tt-user-online-status is-offline";
   status.textContent=isUserOnline(userId)?"● オンライン":"● オフライン";
-  status.title=wsPresenceAvailable?"TypingTubeのWebSocket通信からオンライン状態を判定しています":(isUserOnline(userId)?"WebSocketのオンライン情報が見つかるまで、5分以内の発言を基準にしています":"WebSocketのオンライン情報が見つかるまで、5分以内の発言を確認できていません");
+  status.title=wsPresenceAvailable?"TypingTube通信からオンライン状態を判定しています":(isUserOnline(userId)?"WebSocketのオンライン情報が見つかるまで、5分以内の発言を基準にしています":"WebSocketのオンライン情報が見つかるまで、5分以内の発言を確認できていません");
   const displayName=document.createElement("span");
   displayName.textContent=getKnownUserName(userId);
   nameLine.append(status,displayName);
@@ -3184,7 +3251,7 @@ function applyChatReactionVisibility() {
   if(button){
     button.textContent=hideChatReactions?'リアクションを表示':'リアクションを非表示';
     button.setAttribute('aria-pressed',String(hideChatReactions));
-    button.title=hideChatReactions?'コメントのリアクションと＋ボタンを表示します':'すべてのコメントのリアクションと＋ボタンを非表示にします';
+    button.title=hideChatReactions?'リアクション関係のボタンを表示':'リアクション関係のボタンを非表示';
   }
 }
 
@@ -3196,8 +3263,8 @@ async function toggleChatReactionVisibility() {
     applyChatReactionVisibility();
     positionUserMenu();
   }catch(error){
-    console.error('コメントのリアクション表示設定を保存できませんでした。',error);
-    window.alert('リアクション表示の設定を保存できませんでした。');
+    console.error('リアクション表示設定を保存できませんでした。',error);
+    window.alert('リアクション表示設定を保存できませんでした。');
   }
 }
 
@@ -3302,7 +3369,7 @@ function createUserListsToolbar() {
     panel.hidden=true;
     panel.dataset.mode='follow';
     panel.setAttribute('role','dialog');
-    panel.setAttribute('aria-label','フォロー・ブロック一覧');
+    panel.setAttribute('aria-label','フォロー・ブロック中');
     const title=document.createElement('h3');
     title.className='tt-user-list-title';
     const titleText=document.createElement('span');
@@ -3315,7 +3382,7 @@ function createUserListsToolbar() {
     title.append(titleText,close);
     const tabs=document.createElement('div');
     tabs.className='tt-list-tabs';
-    for(const[mode,label]of[['follow','フォロー一覧'],['block','ブロック一覧']]){
+    for(const[mode,label]of[['follow','フォロー中'],['block','ブロック中']]){
       const tab=document.createElement('button');
       tab.type='button';
       tab.className='tt-user-list-action';
@@ -3622,13 +3689,13 @@ function updateProfileActions(actions,userId) {
     followButton.textContent=state.following?"フォロー中":"フォロー";
     followButton.classList.toggle("is-following",state.following);
     followButton.setAttribute("aria-pressed",String(state.following));
-    followButton.title=state.following?"フォローを解除します":"ユーザーをフォローします(★マークで強調)";
+    followButton.title=state.following?"フォローを解除します":"ユーザーをフォローします(★)";
   }
 
   if(nicknameButton){
     nicknameButton.textContent=state.nickname?"独自の名前を変更":"独自の名前を設定";
     nicknameButton.classList.toggle("has-nickname",Boolean(state.nickname));
-    nicknameButton.title=state.nickname?`現在の独自名: ${state.nickname}（空欄で解除）`:"自分のブラウザ内だけで表示する名前を設定";
+    nicknameButton.title=state.nickname?`現在の独自名: ${state.nickname}（空欄で送信して未登録に上書き）`:"自分のブラウザ内だけで表示する名前を設定";
   }
 
   if(blockButton){
@@ -3636,7 +3703,7 @@ function updateProfileActions(actions,userId) {
     blockButton.textContent=blocked?"ブロック解除":"ブロック";
     blockButton.classList.toggle("is-blocked",blocked);
     blockButton.setAttribute("aria-pressed",String(blocked));
-    blockButton.title=blocked?"このユーザーのブロックを解除します":"このユーザーのチャット発言を非表示にします";
+    blockButton.title=blocked?"このユーザーのブロックを解除":"チャット発言が非表示になります";
   }
 }
 
@@ -3691,7 +3758,7 @@ async function toggleFollow(userId) {
   try{
     await saveUserState(userId,{following:!state.following,nickname:state.nickname});
   }catch(error){
-    console.error("TypingTubeのフォロー情報を保存できませんでした。",error);
+    console.error("フォロー情報を保存できませんでした。",error);
     window.alert("フォロー情報を保存できませんでした。拡張機能を再読み込みして、もう一度お試しください。");
   }
 }
@@ -3700,8 +3767,7 @@ async function editNickname(userId,typingTubeName) {
   const state=getUserState(userId);
   const input=window.prompt([
     "このユーザーの新しい名前を入力してください。",
-    "空欄でも大丈夫です。",
-    "フォロー状態には影響しません。",
+    "空欄でも可",
     "",
     `TypingTube上の名前: ${typingTubeName}`,
     `ユーザーID: ${userId}`
@@ -3716,7 +3782,7 @@ async function editNickname(userId,typingTubeName) {
   try{
     await saveUserState(userId,{following:state.following,nickname});
   }catch(error){
-    console.error("TypingTubeの独自名を保存できませんでした。",error);
+    console.error("独自名を保存できませんでした。",error);
     window.alert("独自の名前を保存できませんでした。拡張機能を再読み込みしてください");
   }
 }
@@ -3736,8 +3802,8 @@ async function toggleBlock(userId) {
     refreshUser(userId);
     renderUserLists();
   }catch(error){
-    console.error("TypingTubeのブロック情報を保存できませんでした。",error);
-    window.alert("ブロック情報を保存できませんでした。拡張機能を再読み込みして、もう一度お試しください。");
+    console.error("ブロック情報を保存できませんでした。",error);
+    window.alert("ブロック情報を保存できませんでした。拡張機能を再読み込みしてください");
   }
 }
 
@@ -3873,7 +3939,7 @@ function setReactionStatus(controls,text,isError=false) {
 }
 
 function decorateReactionShop(shop) {
-  if(!(shop instanceof Element)||shop.querySelector(`.${REACTION_CONTROLS_CLASS}`))return;
+  if(!(shop instanceof Element)||shop.querySelector(`.${REACTION_CONTROLS_CLASS}`)||!shop.querySelector('button.lh-reaction-card[data-slot-id][data-action*="live-event#pressSlot"]'))return;
 
   const controls=document.createElement("div");
   controls.className=REACTION_CONTROLS_CLASS;
@@ -3904,8 +3970,8 @@ function decorateReactionShop(shop) {
   label.append(input,unit);
 
   const hint=document.createElement("span");
-  hint.textContent=`1～${MAX_REACTION_QUANTITY}個。個数を指定してアイテムをクリック`;
-  hint.style.cssText="font-size:0.75rem;color:#4b5563;";
+  hint.textContent=`1～${MAX_REACTION_QUANTITY}個。個数を指定してアイテムをクリックして一括送信`;
+  hint.style.cssText="font-size:0.75rem;color:inherit;opacity:.86;";
 
   controls.append(label,hint,status);
   shop.prepend(controls);
@@ -3920,78 +3986,69 @@ function decorateReactionShopsInside(root) {
   root.querySelectorAll(REACTION_SHOP_SELECTOR).forEach(decorateReactionShop);
 }
 
-async function sendBulkReaction(card,controls,quantity) {
-  if(reactionRequestPending){
-    setReactionStatus(controls,"送信中です。",true);
-    return;
+function reactionController(card) {
+  const root=card.closest('[data-controller~="live-event"]');
+  const app=(typeof unsafeWindow!=="undefined"?unsafeWindow:window).Stimulus;
+  return root && app?.getControllerForElementAndIdentifier(root,"live-event");
+}
+
+function checkPurchase(queue,slotId,quantity) {
+  if(!queue || queue._disposed || typeof queue.press!=="function" ||
+     typeof queue.displayRemaining!=="function" || !queue._slots?.get ||
+     !queue._inflight || !queue._pending || !Array.isArray(queue._sent)){
+    throw Error("公式の購入機能を確認できません。ページを再読み込みするか、サイトが更新されている可能性があります");
   }
-
-  const eventId=getLiveEventId();
-  const slotId=card.dataset.slotId?.trim();
-  const slotCost=Number(card.dataset.slotCost);
-  const csrfToken=document.querySelector('meta[name="csrf-token"]')?.content;
-
-  if(!eventId||!slotId){
-    window.alert("ライブイベント、リアクションIDを取得できませんでした。");
-    return;
+  if(queue._inflight.size || queue._pending.size)throw Error("前の購入結果を待ってください。");
+  const cost=queue._slots.get(slotId)?.cost;
+  if(!Number.isSafeInteger(cost)||cost<0)throw Error("この商品の価格を確認できません。");
+  const left=queue.displayRemaining(slotId);
+  if(left!=null && left<quantity)throw Error("残りは"+left+"個です。個数を変更してください。");
+  if(queue.displayWallet()+queue.displayBudget()<quantity*cost)throw Error("購入に使えるBeatが不足しています。");
+  const at=queue.clock.now()+1000;
+  for(const {ms,max} of queue.limits?.windows||[]){
+    const used=queue._sent.reduce((sum,x)=>sum+(x.at>at-ms && x.at<=at?x.qty:0),0);
+    if(used+quantity>max)throw Error("現在まとめて送れるのは"+Math.max(0,max-used)+"個までです。");
   }
+  return cost;
+}
 
-  if(!csrfToken){
-    window.alert("送信用のCSRFトークンを取得できませんでした。");
-    return;
-  }
-
-  const totalCost=Number.isFinite(slotCost)?slotCost*quantity:null;
-  const costText=totalCost===null?"":`\n必要Beat: ${totalCost}`;
-  const confirmed=window.confirm(
-    `このリアクションを${quantity}個まとめて購入しますか？${costText}`+
-    "\n\n複数購入リクエストは1回だけ送信されます。"
-  );
-
-  if(!confirmed)return;
-
-  reactionRequestPending=true;
-  controls.classList.add("is-sending");
-  setReactionStatus(controls,`${quantity}個を送信中…`);
-
+function sendBulkReaction(card,controls,quantity) {
+  const slotId=card.dataset.slotId;
+  if(reactionRequestPending)return;
+  let accepted=0;
   try{
-    const response=await fetch(`/api/live_events/${encodeURIComponent(eventId)}/reactions`,{
-      method:"POST",
-      credentials:"same-origin",
-      headers:{
-        Accept:"application/json",
-        "Content-Type":"application/json",
-        "X-CSRF-Token":csrfToken
-      },
-      body:JSON.stringify({slot_id:slotId,quantity})
-    });
-
-    let responseData=null;
-    try{
-      responseData=await response.json();
-    }catch(_error){}
-
-    if(!response.ok){
-      const message=responseData?.error||responseData?.message||`${response.status} ${response.statusText}`;
-      throw new Error(message);
+    const c=reactionController(card), queue=c?._purchaseQueue;
+    if(!c||c._eventEnded||String(c.eventIdValue)!==getLiveEventId()||!/^\d+$/.test(slotId))throw Error("イベントと商品を確認できません。");
+    const cost=checkPurchase(queue,slotId,quantity);
+    if(!window.confirm("このリアクションを"+quantity+"個送りますか？\n"+cost.toLocaleString()+" Beat × "+quantity+"個 ＝ "+(cost*quantity).toLocaleString()+" Beat"))return;
+    if(!card.isConnected || card.disabled || reactionController(card)?._purchaseQueue!==queue ||
+       checkPurchase(queue,slotId,quantity)!==cost)throw Error("商品情報が変わりました。再度確認してください。");
+    reactionRequestPending=true;
+    for(;accepted<quantity;accepted++){
+      const result=queue.press(slotId);
+      if(!result?.ok)throw Error(result?.message||"公式の購入機能が受付を停止しました。");
     }
-
-    setReactionStatus(controls,`${quantity}個の購入が受理されました。`);
-  }catch(error){
-    console.error("リアクションのまとめて購入に失敗しました。",error);
-    setReactionStatus(controls,"送信に失敗しました。",true);
-    window.alert(`リアクションを購入できませんでした。\n${error.message||error}`);
-  }finally{
+    setReactionStatus(controls,accepted+"個を送信待ちに追加しました。");
+    controls.classList.add("is-sending");
+    const wait=()=>{
+      if(!controls.isConnected || queue._disposed || c._purchaseQueue!==queue || !queue.unconfirmedQty(slotId)){
+        controls.classList.remove("is-sending");
+        reactionRequestPending=false;
+        if(controls.isConnected)setReactionStatus(controls,"");
+      }else setTimeout(wait,250);
+    };
+    setTimeout(wait,250);
+  }catch(err){
     reactionRequestPending=false;
-    controls.classList.remove("is-sending");
+    const note=accepted?accepted+"個を受付済みです。":"";
+    setReactionStatus(controls,note+(err.message||"購入状況を確認してください。"),true);
   }
 }
 
 function startReactionQuantityHandler() {
   document.addEventListener("click",event=>{
     const card=event.target.closest?.(REACTION_CARD_SELECTOR);
-    if(!card)return;
-
+    if(!card||card.disabled||!card.matches('[data-action*="live-event#pressSlot"]'))return;
     const shop=card.closest(REACTION_SHOP_SELECTOR);
     const controls=shop?.querySelector(`.${REACTION_CONTROLS_CLASS}`);
     const input=controls?.querySelector(`.${REACTION_QUANTITY_CLASS}`);
@@ -4005,6 +4062,9 @@ function startReactionQuantityHandler() {
       return;
     }
 
+    if(reactionRequestPending){
+      event.preventDefault();event.stopImmediatePropagation();return;
+    }
     if(quantity===1)return;
 
     event.preventDefault();
@@ -4036,7 +4096,7 @@ function setPrepurchaseStatus(controls,text,isError=false) {
 function readPrepurchaseAddQuantity(input) {
   const quantity=Number(input.value);
   if(!Number.isSafeInteger(quantity)||quantity<1){
-    window.alert("追加数は1以上の整数で指定してください。");
+    window.alert("追加数は自然数で指定してください。");
     input.focus();
     return null;
   }
@@ -4057,6 +4117,7 @@ function syncPrepurchaseDisplay(section,responseData,slotId,previousQuantity,uni
   const newQuantity=Number(updated.quantity);
 
   if(item){
+    item.dataset.quantity=String(newQuantity);
     const quantityDisplay=item.querySelector(".lh-prepurchase-item-qty");
     const costDisplay=item.querySelector(".lh-prepurchase-item-cost");
     const removeButton=item.querySelector(".lh-prepurchase-remove");
@@ -4093,7 +4154,7 @@ function syncPrepurchaseDisplay(section,responseData,slotId,previousQuantity,uni
 
 async function addPrepurchaseQuantity(item,controls,quantity) {
   if(prepurchaseRequestPending){
-    setPrepurchaseStatus(controls,"※別の事前購入を送信中です。",true);
+    setPrepurchaseStatus(controls,"※別の事前購入を送信中です",true);
     return;
   }
 
@@ -4113,12 +4174,27 @@ async function addPrepurchaseQuantity(item,controls,quantity) {
     return;
   }
 
+  const app=(typeof unsafeWindow==='undefined'?window:unsafeWindow).Stimulus;
+  const native=app?.getControllerForElementAndIdentifier(section,'live-event-prepurchase');
+  const slot=native?.slotsValue?.find(s=>String(s.id)===slotId);
+  if(native && (native._pendingAdds?.().size||native._pendingSubs?.().size)){
+    setPrepurchaseStatus(controls,'前の変更が反映されてから追加してください。',true);return;
+  }
+  if(slot && typeof slot.remaining==='number' && quantity>slot.remaining){
+    setPrepurchaseStatus(controls,'残りは'+slot.remaining+'個です。',true);return;
+  }
   const previousQuantity=getPrepurchaseQuantity(item);
-  const unitCost=getPrepurchaseUnitCost(section,slotId);
+  const unitCost=slot?.unit_cost??slot?.beat_cost??getPrepurchaseUnitCost(section,slotId);
+  if(unitCost==null || !Number.isSafeInteger(unitCost*quantity) || unitCost<0){
+    setPrepurchaseStatus(controls,'金額を確認できません。',true);return;
+  }
+  if(native && unitCost*quantity>native.beatBalanceValue){
+    setPrepurchaseStatus(controls,'Beat残高が不足しています。',true);return;
+  }
   const costText=unitCost===null?"":`\n必要Beat: ${unitCost*quantity}`;
   const confirmed=window.confirm(
     `この事前リアクションを${quantity}個追加しますか？${costText}`+
-    "\n\nまとめて購入リクエストは1回だけ送信します。"
+    "\n\nまとめて購入リクエストは1回だけ送信されます"
   );
 
   if(!confirmed)return;
@@ -4151,15 +4227,21 @@ async function addPrepurchaseQuantity(item,controls,quantity) {
       throw new Error(message);
     }
 
-    const refreshResponse=await fetch(endpoint,{
-      method:"GET",
-      credentials:"same-origin",
-      headers:{Accept:"application/json"},
-      cache:"no-store"
-    });
-
-    if(refreshResponse.ok)responseData=await refreshResponse.json();
-
+    try{
+      if(native?._loadMine && native?._updateBalance){
+        native._updateBalance(responseData?.beat_balance);
+        await native._loadMine();
+        native._showMessage?.(quantity+'個の事前購入を受け付けました。','success');
+        if(controls.isConnected)setPrepurchaseStatus(controls,'受付済み。表示が変わらないときは再読み込みしてください。');
+        return;
+      }
+      const refreshResponse=await fetch(endpoint,{
+        method:"GET",credentials:"same-origin",headers:{Accept:"application/json"},cache:"no-store"
+      });
+      if(refreshResponse.ok)responseData=await refreshResponse.json();
+    }catch{
+      setPrepurchaseStatus(controls,'受付済みです。');return;
+    }
     const synced=syncPrepurchaseDisplay(section,responseData,slotId,previousQuantity,unitCost);
     const actual=responseData?.prepurchases?.find(purchase=>String(purchase.slot_id)===slotId);
     const added=actual?Math.max(0,Number(actual.quantity)-previousQuantity):quantity;
@@ -4200,7 +4282,7 @@ function decoratePrepurchaseItem(item) {
   const addButton=document.createElement("button");
   addButton.type="button";
   addButton.className=PREPURCHASE_BUTTON_CLASS;
-  addButton.textContent="指定数を追加";
+  addButton.textContent="追加";
 
   const status=document.createElement("span");
   status.className=PREPURCHASE_STATUS_CLASS;
@@ -4366,7 +4448,7 @@ async function initialize() {
       }
     }
   }catch(error){
-    console.error("TypingTubeのフォロー情報を読み込めませんでした。",error);
+    console.error("フォロー情報を読み込めませんでした。",error);
   }
 
   createUserListsToolbar();
@@ -4558,12 +4640,12 @@ function dateText(value) {
       hour:'2-digit',
       minute:'2-digit',
       hour12:false
-    }).format(date)+'（日本時間）':
+    }).format(date)+'JST':
     '取得できませんでした';
 }
 
 function captureText(file) {
-  return file.url===DEFAULT_DATA_URL?'収集日：2026年9月25日':'収集日：未登録';
+  return file.url===DEFAULT_DATA_URL?'収集日:2026y/9m/25d':'収集日:未登録';
 }
 
 function versionText(file) {
@@ -4618,9 +4700,9 @@ root.append(css);
 const searchRow=make('div','search-row');
 const query=make('input','query');
 query.type='search';
-query.placeholder='ランキングから曲ID検索';
+query.placeholder='曲IDで検索';
 query.autocomplete='off';
-query.setAttribute('aria-label','月間ランキングの曲名からIDを検索');
+query.setAttribute('aria-label','曲名からIDを検索');
 
 const gear=make('button','gear','⚙');
 gear.type='button';
@@ -4639,7 +4721,7 @@ repoLink.rel='noopener noreferrer';
 
 const close=make('button','close','×');
 close.type='button';
-close.setAttribute('aria-label','検索結果を閉じる');
+close.setAttribute('aria-label','閉じる');
 
 const headActions=make('div','head-actions');
 headActions.append(repoLink,close);
@@ -4656,19 +4738,17 @@ versionLabel.htmlFor='tt-ranking-version';
 
 const versionSelect=make('select','version-select');
 versionSelect.id='tt-ranking-version';
-
-const refresh=make('button','','履歴を更新');
+const refresh=make('button','','履歴を再更新');
 refresh.type='button';
 
 const selectRow=make('div','settings-row');
 selectRow.append(versionSelect,refresh);
 
-const catalogStatus=make('div','catalog-status','公開されている版を確認中…');
+const catalogStatus=make('div','catalog-status','確認中…');
 catalogStatus.setAttribute('aria-live','polite');
 
 const history=make('ol','history');
-const explanation=make('p','note','収集日はランキングを記録した日です。GitHub追加・最終変更はコミット記録の日時で、収集日とは異なります。');
-
+const explanation=make('p','note','収集日 はランキングが記録された日です。GitHub追加・最終変更はコミット記録の日時で、収集日とは異なります。');
 const advanced=make('details');
 advanced.append(make('summary','','詳細設定：別のRaw URLを使う'));
 
@@ -4750,7 +4830,7 @@ function requestGitHub(url,responseType='json') {
   const isAPI=parsed.hostname==='api.github.com';
 
   if(isAPI&&Date.now()<apiBlockedUntil){
-    return Promise.reject(new Error('GitHubの取得制限中です。時間をおいて履歴を更新してください。'));
+    return Promise.reject(new Error('GitHubの取得が制限されています。時間をおいて再度試行してください'));
   }
 
   return new Promise((resolve,reject)=>{
@@ -4778,7 +4858,7 @@ function requestGitHub(url,responseType='json') {
 
           reject(new Error(
             isAPI&&[403,429].includes(response.status)?
-              'GitHubの取得制限中です。時間をおいて再試行してください。':
+              'GitHubの取得が制限されています。時間をおいて再度試行してください':
               `HTTP ${response.status}`
           ));
           return;
@@ -4800,7 +4880,7 @@ function requestGitHub(url,responseType='json') {
       },
 
       onerror:()=>reject(new Error('通信に失敗しました')),
-      ontimeout:()=>reject(new Error('読込が時間切れになりました'))
+      ontimeout:()=>reject(new Error('失敗:Timeout'))
     });
   });
 }
@@ -4853,7 +4933,7 @@ function renderCatalog() {
   if(choice.mode!=='latest'&&!catalog.some(file=>file.url===choice.url)){
     const option=make('option','',choice.mode==='custom'?
       '個別のURLを使用中':
-      '保存済みの版（一覧未取得）'
+      '保存済みの版(未取得)'
     );
     option.value=choice.url;
     versionSelect.append(option);
@@ -4940,14 +5020,14 @@ function refreshCatalog(force=false) {
             `${apiBase(source)}/git/trees/${encodeURIComponent(source.ref)}?recursive=1`
           );
           if(tree.data.truncated){
-            throw new Error('ファイルが多いため、全版を確認できませんでした');
+            throw new Error('全版を確認できませんでした');
           }
           entries=tree.data.tree;
         }
 
         files=catalogFromEntries(entries,source);
         if(!files.length){
-          throw new Error('このフォルダにランキングの版が見つかりません');
+          throw new Error('ランキングの版が見つかりません');
         }
 
         await safeSave(CATALOG_KEY,{
@@ -5105,7 +5185,7 @@ async function loadData(url,mode=choice.mode) {
     loadedLabel=file?
       versionText(file):
       match?
-        `v${Number(match[1])}`+(target===DEFAULT_DATA_URL?' ／ 2026年9月25日収集':''):
+        `v${Number(match[1])}`+(target===DEFAULT_DATA_URL?' ／ 2026y/9m/25d 収集':''):
         '個別データ';
 
     choice={mode,url:target};
@@ -5416,7 +5496,7 @@ void(async()=>{
     const box = document.createElement('div');
     box.className = 'tt-bp-kana-line';
     box.setAttribute('lang', 'ja');
-    box.setAttribute('aria-label', 'かな表示ガイド');
+    box.setAttribute('aria-label', 'かな表示');
     const parts = ['done', 'current', 'next'].map(type => {
       const span = document.createElement('span');
       span.className = `tt-bp-kana-${type}`;
@@ -5526,7 +5606,7 @@ void(async()=>{
     const inputLabel = solo ? (controller.inputMode.kanaMode ? 'かな入力' :
       `${controller.inputMode.display === 'roma' ? 'ローマ字表示' : 'かな表示'}のローマ字入力`) : modeName(controller.typingPlayModeValue);
     const label = state.notice || (practice ? `${inputLabel} · Tab：入力切替${score}` :
-      allowsGuide(controller) ? (state.guide ? 'かな表示 · 入力はローマ字 · Tab：元に戻す' : 'ローマ字 · Tab：かなを表示') :
+      allowsGuide(controller) ? (state.guide ? 'かな表示入力中　Tab:元に戻す' : 'ローマ字入力中　Tab:かな入力') :
       `${inputLabel} · フォーカス中`);
     if (note.textContent !== label) note.textContent = label;
     timer = setTimeout(tick, 100);
@@ -5597,7 +5677,7 @@ void(async()=>{
       else if (requested === 'kana') showGuide(state);
       else hideGuide(state);
     } else if (state.guide) hideGuide(state);
-    else if (!showGuide(state)) state.notice = 'この画面ではかな表示を利用できません';
+    else if (!showGuide(state)) state.notice = 'かな表示を利用できません';
     tick();
   }, true);
   document.addEventListener('focusin', event => { if (active && event.target !== active.area) release(); });
@@ -5606,6 +5686,391 @@ void(async()=>{
   for (const event of ['blur', 'pagehide']) window.addEventListener(event, release);
 })();
 });
+
+(() => {
+  'use strict';
+  if(window.top!==window || document.__ttLobbyTools)return;
+  document.__ttLobbyTools=true;
+  const modes=['battle-lobby','vocabulary-battle-lobby'];
+  const roots=modes.map(id=>'[data-controller~="'+id+'"]').join(',');
+  const tabs=modes.map(id=>'[data-'+id+'-target]').join(',');
+  const instances=new Map();
+  const css=`
+    .main:has(.tt-lobby-columns.tt-lobby-open){
+      padding-inline:8px!important;padding-top:calc(var(--topbar-height,56px) + 8px)!important
+    }
+    .tt-lobby-columns{box-sizing:border-box;display:block;min-width:0;grid-column:1/-1}
+    .tt-lobby-columns.tt-lobby-open{
+      display:grid;grid-template-columns:clamp(min(320px,47%),36%,680px) minmax(0,1fr);
+      gap:10px;align-items:start;width:100%;max-width:none
+    }
+    .tt-lobby-left,.tt-lobby-side{min-width:0;box-sizing:border-box;width:100%}
+    .tt-lobby-columns:not(.tt-lobby-open)>.tt-lobby-side{display:none}
+    .tt-lobby-open>.tt-lobby-left :is(.pub-breadcrumb,.scene-switcher,.scene.active,.lobby-page-header,.lobby-content,.room-grid){
+      box-sizing:border-box;width:100%!important;min-width:0;max-width:none!important;
+      margin-inline:0!important;padding-inline:0!important
+    }
+    .tt-lobby-open>.tt-lobby-left .pub-breadcrumb{padding-top:4px;margin-bottom:4px;flex-wrap:wrap}
+    .tt-lobby-open>.tt-lobby-left .scene-switcher{padding-block:6px}
+    .tt-lobby-open>.tt-lobby-left .lobby-page-header{padding-block:8px 4px}
+    .tt-lobby-open>.tt-lobby-left .lobby-page-subtitle{margin-block:4px}
+    .tt-lobby-open>.tt-lobby-left :is(.scene-tabs,.lobby-filter-group,.lobby-filter-bar,.room-card-actions){flex-wrap:wrap;min-width:0}
+    .tt-lobby-open>.tt-lobby-left .lobby-filter-bar{gap:8px;margin-bottom:10px}
+    .tt-lobby-open>.tt-lobby-left :is([data-battle-lobby-target~="roomGrid"],[data-vocabulary-battle-lobby-target~="roomGrid"]){
+      grid-template-columns:repeat(auto-fill,minmax(min(100%,18rem),1fr));gap:10px
+    }
+    .tt-lobby-open>.tt-lobby-left .room-card{min-width:0;overflow-wrap:anywhere}
+    .tt-lobby-side{position:sticky;top:var(--tt-lobby-top,64px);display:flex;flex-direction:column;align-self:start;max-width:100%}
+    .tt-lobby-side.tt-expanded{height:max(min(220px,50dvh),calc(100dvh - var(--tt-lobby-inset,72px)))}
+    .tt-lobby-side .lobby-chat-section{margin:0!important}
+    .tt-lobby-side .tt-lobby-flex,.tt-lobby-side.tt-expanded .tt-lobby-log{
+      min-width:0!important;width:100%!important;max-width:none!important;box-sizing:border-box;
+      min-height:0!important;max-height:none!important;height:auto!important;flex:1 1 0!important
+    }
+    .tt-lobby-side .tt-lobby-flex{display:flex!important;flex-direction:column!important;margin-block:0!important}
+    .tt-lobby-side.tt-expanded .tt-lobby-log{
+      overflow-y:auto!important;overscroll-behavior:contain;scrollbar-gutter:stable;overflow-wrap:anywhere;
+      padding:4px clamp(6px,.7vw,12px);container-type:inline-size
+    }
+    .tt-lobby-side :is(.lobby-chat-toggle,.lobby-chat-input-row){flex-shrink:0;min-width:0}
+    .tt-lobby-side .lobby-chat-input{min-width:0}
+    .tt-lobby-jump{position:absolute;bottom:58px;right:14px;font:inherit;font-size:.82rem;padding:.3rem .8rem;border-radius:18px;color:#24170c;background:#ffa255;border:1px solid #f89a42;box-shadow:0 2px 8px #1115;cursor:pointer;z-index:5}
+    .tt-lobby-jump[hidden]{display:none!important}
+    @media (max-width:660px){
+      .tt-lobby-columns.tt-lobby-open{grid-template-columns:minmax(0,1fr)}
+      .tt-lobby-side{position:relative;top:auto}
+      .tt-lobby-side.tt-expanded{height:calc(100dvh - var(--tt-lobby-bars,72px))}
+    }
+    .tt-lobby-log>.lobby-chat-msg:has(>.lobby-chat-msg-user):has(>.lobby-chat-msg-text){
+      display:grid;grid-template-columns:fit-content(26%) minmax(0,1fr) max-content var(--tt-flag,0px) var(--tt-more,0px) var(--tt-react,0px);
+      align-items:start;margin:0;padding:3px 0;line-height:1.5;font-size:.9375rem;
+      border-bottom:1px solid color-mix(in srgb,currentColor 9%,transparent)
+    }
+    .tt-lobby-log>.lobby-chat-msg:has(>.chat-report-btn){--tt-flag:24px}
+    .tt-lobby-log>.lobby-chat-msg:has(>.tt-comment-kebab){--tt-more:24px}
+    .tt-lobby-log>.lobby-chat-msg:has(>.lobby-chat-msg-react-btn){--tt-react:24px}
+    .tt-lobby-log .lobby-chat-msg>.lobby-chat-msg-user{
+      grid-area:1/1;display:block;min-width:0;max-width:100%;margin:0;
+      white-space:nowrap;overflow:hidden;text-overflow:ellipsis;align-self:start;line-height:1.4
+    }
+    .tt-lobby-log .lobby-chat-msg>.lobby-chat-msg-user[data-tt-user-color-id]{padding:0 5px}
+    .tt-lobby-log .lobby-chat-msg>.lobby-chat-msg-text{
+      grid-area:1/2;min-width:0;margin:0;padding:0 4px;white-space:pre-wrap;overflow-wrap:anywhere;
+      word-break:normal;line-height:1.55;font-size:inherit
+    }
+    .tt-lobby-log .lobby-chat-msg>.lobby-chat-msg-time{
+      grid-area:1/3;margin:0 4px;white-space:nowrap;font-size:.75rem;line-height:24px;font-variant-numeric:tabular-nums
+    }
+    .tt-lobby-log .lobby-chat-msg>:is(.chat-report-btn,.tt-comment-kebab,.lobby-chat-msg-react-btn){
+      position:static!important;align-self:start;justify-self:center;box-sizing:border-box;
+      width:22px!important;height:23px!important;margin:0!important;padding:0!important;line-height:1
+    }
+    .tt-lobby-log .lobby-chat-msg>.chat-report-btn{grid-area:1/4}
+    .tt-lobby-log .lobby-chat-msg>.tt-comment-kebab{grid-area:1/5;font-size:18px!important}
+    .tt-lobby-log .lobby-chat-msg>.lobby-chat-msg-react-btn{grid-area:1/6}
+    .tt-lobby-log .lobby-chat-msg>.lobby-chat-msg-reactions{grid-area:2/2/3/-1;min-width:0;flex-wrap:wrap}
+    @container (max-width:430px){
+      .tt-lobby-log>.lobby-chat-msg:has(>.lobby-chat-msg-user):has(>.lobby-chat-msg-text){font-size:.875rem}
+      .tt-lobby-log .lobby-chat-msg>.lobby-chat-msg-time{margin:0 2px;font-size:.6875rem}
+    }
+    .tt-room-presets{box-sizing:border-box;display:grid;gap:.55rem;margin:0 0 1rem;padding:.85rem 1rem;border:1px solid #8886;border-radius:12px;background:var(--card-bg,transparent);color:inherit;width:100%;min-width:0;grid-column:1/-1}
+    .tt-room-presets .tt-presets-row{display:flex;gap:.45rem;align-items:center;flex-wrap:wrap}
+    .tt-room-presets :is(select,input[type="text"],button){box-sizing:border-box;min-width:0;max-width:100%;min-height:34px;border-radius:7px;border:1px solid #8889;padding:.32rem .55rem;background:var(--input-bg,var(--card-bg,Canvas));color:inherit;font:inherit;font-size:.89rem}
+    .tt-room-presets :is(input[type="text"],select){flex:1 1 11rem}
+    .tt-room-presets button{cursor:pointer}.tt-room-presets button:disabled{cursor:default;opacity:.48}
+    .tt-room-presets button:not(:disabled):hover{border-color:#ee8b39}
+    .tt-room-presets button.tt-primary{background:#ff9e4b;border-color:#ff9e4b;color:#251608;font-weight:650}
+    .tt-room-presets small{font-size:.8rem;color:var(--text-muted,inherit);overflow-wrap:anywhere}.tt-room-presets small[data-error]{color:#eb755d}
+  `;
+  function element(tag,cls,label){
+    const e=document.createElement(tag);
+    if(tag==='button')e.type='button';
+    if(cls)e.className=cls;
+    if(label!=null)e.textContent=label;
+    return e;
+  }
+  function chat(ctx,grid,panel,log,toggle){
+    const {root,target,controller}=ctx;
+    if(!grid||!panel||!log||!panel.contains(log)||grid.contains(panel)||panel.contains(grid))return;
+    const columns=element('div','tt-lobby-columns'), left=element('div','tt-lobby-left'), side=element('aside','tt-lobby-side');
+    side.setAttribute('aria-label','全体チャット');
+    const markers=[];
+    function move(node,to){
+      const mark=document.createElement('template');node.before(mark);markers.push([node,mark]);to.append(node);
+    }
+    const parent=grid.parentElement;
+    const parts=[grid,target('loading'),target('emptyState')].filter(e=>e && e.parentElement===parent);
+    let group=panel;
+    if(toggle && !panel.contains(toggle)){
+      while(group.parentElement && !group.contains(toggle) && group.parentElement!==root && !group.parentElement.contains(grid) && !group.parentElement.matches('.scene'))group=group.parentElement;
+    }
+    if(group.contains(grid)||group===root)return;
+    const scene=grid.closest('.scene');
+    const split=scene && scene!==root && scene.parentElement===root && scene.contains(panel);
+    const oldTop=log.scrollTop,wasAtBottom=log.scrollHeight-log.clientHeight-oldTop<50;
+    columns.append(left,side);
+    if(split){
+      const items=Array.from(root.children).filter(el=>el===scene||el.matches('.pub-breadcrumb,.scene-switcher'));
+      items[0].before(columns);
+      for(const el of items)move(el,left);
+    }else{
+      grid.before(columns);
+      for(const el of parts)move(el,left);
+    }
+    if(toggle && !group.contains(toggle) && !toggle.contains(group))move(toggle,side);
+    move(group,side);
+    const flex=[];
+    for(let el=log.parentElement;el&&el!==side;el=el.parentElement)flex.push(el);
+    log.classList.add('tt-lobby-log');
+    const jump=element('button','tt-lobby-jump','↓ 最新へ');jump.hidden=true;side.append(jump);
+    const bars=document.querySelectorAll('.topbar,body > header,header.navbar,.site-header,.navbar.fixed-top,[data-turbo-permanent] > header,.battle-room-bar,.cookie-consent-banner');
+    let pending=0,pinned=wasAtBottom;
+    const updateJump=()=>jump.hidden=!side.classList.contains('tt-expanded')||log.scrollHeight-log.clientHeight-log.scrollTop<48;
+    function rememberScroll(){
+      if(!log.clientHeight)return;
+      pinned=log.scrollHeight-log.clientHeight-log.scrollTop<4;
+      updateJump();
+    }
+    function bottom(){log.scrollTop=log.scrollHeight;pinned=true;updateJump();}
+    function offerName(event){
+      const user=event.target.closest?.('.lobby-chat-msg-user');
+      if(user&&!user.title&&user.scrollWidth>user.clientWidth)user.title=user.textContent.trim();
+    }
+    function layout(){
+      const open=toggle?.getAttribute('aria-expanded')==='true'||panel.classList.contains('open')||!toggle;
+      columns.classList.toggle('tt-lobby-open',!split||scene.classList.contains('active'));
+      side.classList.toggle('tt-expanded',open);
+      for(const el of flex)el.classList.toggle('tt-lobby-flex',open);
+      resizeSoon();
+    }
+    function resizeSoon(){
+      if(!pending)pending=requestAnimationFrame(size);
+    }
+    function size(){
+      pending=0;
+      if(!columns.classList.contains('tt-lobby-open'))return;
+      const bounds=columns.getBoundingClientRect();
+      if(!bounds.width)return;
+      let top=8,foot=8;
+      for(const bar of bars){
+        const pos=getComputedStyle(bar).position;
+        if(pos!=='fixed'&&pos!=='sticky')continue;
+        const rect=bar.getBoundingClientRect();
+        if(!rect.height||rect.bottom<=0||rect.top>=window.innerHeight)continue;
+        if(bar.matches('.battle-room-bar,.cookie-consent-banner'))foot=Math.max(foot,window.innerHeight-rect.top+8);
+        else if(rect.height<200)top=Math.max(top,rect.bottom+8);
+      }
+      for(const [key,value] of [['--tt-lobby-top',top],['--tt-lobby-bars',top+foot],['--tt-lobby-inset',Math.max(top,bounds.top)+foot]]){
+        const px=Math.ceil(value)+'px';
+        if(side.style.getPropertyValue(key)!==px)side.style.setProperty(key,px);
+      }
+      if(pinned&&log.clientHeight&&log.scrollHeight-log.clientHeight-log.scrollTop>1)log.scrollTop=log.scrollHeight;
+      updateJump();
+    }
+    const c=controller();
+    if(c)c.chatOpen=true;
+    panel.classList.add('open');toggle?.classList.add('open');toggle?.setAttribute('aria-expanded','true');
+    layout();
+    const changes=new MutationObserver(layout),incoming=new MutationObserver(updateJump);
+    changes.observe(panel,{attributes:true,attributeFilter:['class']});
+    if(toggle)changes.observe(toggle,{attributes:true,attributeFilter:['aria-expanded']});
+    if(split)changes.observe(scene,{attributes:true,attributeFilter:['class']});
+    incoming.observe(log,{childList:true});
+    jump.addEventListener('click',bottom);
+    log.addEventListener('scroll',rememberScroll,{passive:true});
+    log.addEventListener('pointerover',offerName);
+    for(const bar of bars)bar.addEventListener('transitionend',resizeSoon);
+    window.addEventListener('resize',resizeSoon);
+    window.addEventListener('scroll',resizeSoon,{passive:true});
+    const sizes=typeof ResizeObserver==='function'?new ResizeObserver(resizeSoon):null;
+    if(sizes)for(const el of new Set([columns,parent,root,log,...bars]))sizes.observe(el);
+    const frame=requestAnimationFrame(()=>{if(wasAtBottom)bottom();else log.scrollTop=oldTop;});
+    return {grid,log,panel,toggle,columns,close(){
+      cancelAnimationFrame(frame);changes.disconnect();incoming.disconnect();
+      sizes?.disconnect();cancelAnimationFrame(pending);
+      log.removeEventListener('scroll',rememberScroll);
+      log.removeEventListener('pointerover',offerName);
+      for(const bar of bars)bar.removeEventListener('transitionend',resizeSoon);
+      window.removeEventListener('resize',resizeSoon);window.removeEventListener('scroll',resizeSoon);
+      log.classList.remove('tt-lobby-log');for(const el of flex)el.classList.remove('tt-lobby-flex');
+      for(const [node,mark] of markers)if(mark.parentNode){
+        if(columns.contains(node))mark.replaceWith(node);else mark.remove();
+      }
+      columns.remove();
+    }};
+  }
+
+  function presetBox(ctx,field,controller){
+    const {root,id,target}=ctx;
+    const vocab=id==='vocabulary-battle-lobby';
+    const owner=controller?.currentUserValue??root.getAttribute('data-'+id+'-current-user-value');
+    const storage='tt-room-templates-v1:'+id+':'+(owner||'local');
+    const box=element('section','tt-room-presets'),line=element('div','tt-presets-row'),edit=element('div','tt-presets-row');
+    box.setAttribute('data-turbo-temporary','');
+    const heading=element('strong',null,(vocab?'単語帳':'曲')+'のルーム設定プリセット');
+    const list=element('select'),name=element('input'),save=element('button','tt-primary','新規保存'),overwrite=element('button',null,'上書き'),del=element('button',null,'削除');
+    const setDefault=element('button',null,'既定にする'),apply=element('button',null,'再適用');
+    const info=element('small'),notice=element('small',null,'下のルーム設定を保存します。パスワードも含め、このブラウザーのTampermonkeyに保存されます。');
+    name.type='text';name.placeholder='プリセット名';name.maxLength=48;name.autocomplete='off';
+    name.setAttribute('aria-label','プリセット名');list.setAttribute('aria-label','保存したルーム設定');
+    info.setAttribute('role','status');line.append(list,apply,setDefault);edit.append(name,save,overwrite,del);
+    box.append(heading,line,edit,notice,info);
+    const scene=field.closest('#scene-create,.scene'),form=field.closest('form');
+    let anchor=form&&form!==scene&&scene?.contains(form)?form:field.closest('.form-group,.form-field,.room-create-field,.field,.create-field')||field;
+    if(scene && scene!==anchor && !form){while(anchor.parentElement && anchor.parentElement!==scene && anchor.parentElement.childElementCount===1)anchor=anchor.parentElement;}
+    if(anchor===field && field.closest('label'))anchor=field.closest('label');
+    anchor.before(box);
+    const read=()=>{
+      const data=GM_getValue(storage,null);
+      return data && Array.isArray(data.list)?data:{list:[],preferred:''};
+    };
+    const current=()=>read().list.find(item=>item.id===list.value);
+    const report=(message,error=false)=>{info.textContent=message;info.toggleAttribute('data-error',error);};
+    const refresh=sel=>{
+      const data=read();
+      list.replaceChildren(new Option('プリセットを選択…',''));
+      for(const entry of data.list)list.append(new Option((entry.id===data.preferred?'★ ':'')+entry.name,entry.id));
+      list.value=data.list.some(entry=>entry.id===sel)?sel:'';
+      const item=data.list.find(entry=>entry.id===list.value);
+      name.value=item?.name||'';
+      for(const b of [del,overwrite,apply,setDefault])b.disabled=!item;
+      setDefault.textContent=item && data.preferred===item.id?'既定を解除':'既定にする';
+    };
+    const write=(data,selected,success)=>{
+      try{GM_setValue(storage,data);refresh(selected);report(success);}catch{report('設定を保存できませんでした。',true);}
+    };
+    function snapshot(){
+      const c=ctx.controller(), values={};
+      for(const key of ['roomName','maxPlayers','roomPassword','gameMode','gameModeSelect','ratingRange','ipRestricted','zoneLayout']){
+        const input=target(key);
+        if(input)values[key]=input.type==='checkbox'?input.checked:input.value;
+      }
+      const mode=vocab?c?.selectedMode:c?.selectedBattleType;
+      const modeSelector=vocab?'[data-mode].selected':'[data-battle-type].selected';
+      values.mode=mode || root.querySelector(modeSelector)?.getAttribute(vocab?'data-mode':'data-battle-type')||'enjoy';
+      if(!vocab)values.type=c?.selectedGameType||root.querySelector('[data-game-type].selected')?.dataset.gameType||'typing';
+      return values;
+    }
+    function choose(key,value,fn,prop){
+      const c=ctx.controller();
+      if(c?.[prop]===value)return true;
+      const group=scene||root;
+      const attr='data-'+key;
+      const el=[...group.querySelectorAll('['+attr+']')].find(x=>x.getAttribute(attr)===value);
+      if(!el || el.disabled || el.matches('.disabled,[aria-disabled="true"]'))return false;
+      if(typeof c?.[fn]==='function')c[fn]({currentTarget:el,preventDefault(){}});
+      else if(!el.matches('button[type="submit"], button:not([type])') && el.matches('[data-action]'))el.click();
+      return c?c[prop]===value:el.matches('.selected,[aria-checked="true"]');
+    }
+    function restore(item){
+      if(!item)return;
+      const v=item.values;
+      let complete=true;
+      const put=key=>{
+        if(!Object.hasOwn(v,key))return;
+        const e=target(key);if(!e){complete=false;return;}
+        if(e.tagName==='SELECT' && ![...e.options].some(o=>o.value===v[key]&&!o.disabled)){complete=false;return;}
+        if(e.type==='checkbox')e.checked=Boolean(v[key]);else e.value=v[key];
+        for(const type of ['input','change'])e.dispatchEvent(new Event(type,{bubbles:true}));
+        if(!e.validity?.valid && e.validity)complete=false;
+      };
+      if(!vocab){
+        put('ipRestricted');
+        if(target('ipRestricted'))ctx.controller()?.toggleIpRestricted?.();
+        if(!choose('game-type',v.type||'typing','selectGameType','selectedGameType'))complete=false;
+      }
+      if(!choose(vocab?'mode':'battle-type',v.mode,vocab?'toggleMode':'toggleBattleType',vocab?'selectedMode':'selectedBattleType'))complete=false;
+      for(const key of ['roomName','maxPlayers','roomPassword','gameMode','gameModeSelect','ratingRange','zoneLayout'])put(key);
+      report(complete?'「'+item.name+'」を適用しました。':'一部の設定を復元できませんでした。作成前に内容を確認してください。',!complete);
+    }
+    function saveAs(replace){
+      const data=read(),old=replace?current():null, title=name.value.trim();
+      if(!title){report('プリセット名を入力',true);name.focus();return;}
+      if(replace&&!old)return;
+      if(data.list.some(e=>e.name===title&&e.id!==old?.id)){report('同じ名前が存在します。',true);return;}
+      const entry={id:old?.id||crypto.randomUUID(),name:title,values:snapshot()};
+      if(old)data.list=data.list.map(i=>i.id===old.id?entry:i);else data.list.push(entry);
+      write(data,entry.id,'「'+title+'」を保存しました。');
+    }
+    list.onchange=()=>{refresh(list.value);if(list.value)restore(current());else report('現在のルーム設定を編集できます。');};
+    save.onclick=()=>saveAs(false);overwrite.onclick=()=>saveAs(true);apply.onclick=()=>restore(current());
+    setDefault.onclick=()=>{
+      const data=read();data.preferred=data.preferred===list.value?'':list.value;
+      write(data,list.value,data.preferred?'次回から自動で適用します。':'既定を解除しました。');
+    };
+    del.onclick=()=>{
+      const data=read(),item=current();if(!item||!confirm('「'+item.name+'」を削除しますか?'))return;
+      data.list=data.list.filter(i=>i.id!==item.id);
+      if(data.preferred===item.id)data.preferred='';
+      write(data,'','削除しました。');
+    };
+    box.addEventListener('keydown',ev=>{ev.stopPropagation();if(ev.target===name&&ev.key==='Enter')ev.preventDefault();});
+    const first=read().preferred;
+    refresh(first);if(first)restore(current());
+    return {box,field,storage,close(){box.remove();}};
+  }
+
+  let observer,waiting=0,scheduled=false;
+  function mount(){
+    scheduled=false;
+    if(!document.body || !observer)return;
+    for(const [root,ctx] of instances)if(!root.isConnected||!root.matches(roots)){
+      ctx.chat?.close();ctx.presets?.close();instances.delete(root);
+    }
+    for(const root of document.querySelectorAll(roots)){
+      if(!document.getElementById('tt-lobby-css')){
+        const style=element('style',null,css);style.id='tt-lobby-css';document.head.append(style);
+      }
+      if(!instances.has(root)){
+        const id=modes.find(k=>root.matches('[data-controller~="'+k+'"]'));
+        const target=k=>root.querySelector('[data-'+id+'-target~="'+k+'"]');
+        const controller=()=>{
+          try{return (typeof unsafeWindow==='undefined'?window:unsafeWindow).Stimulus?.getControllerForElementAndIdentifier(root,id);}
+          catch{return null;}
+        };
+        instances.set(root,{root,id,target,controller,deadline:Date.now()+10000});
+      }
+      const ctx=instances.get(root),t=ctx.target;
+      const grid=t('roomGrid'),panel=t('chatPanel'),log=t('chatMessages'),toggle=t('chatToggle');
+      const c=ctx.controller(),field=t('roomName')||t('maxPlayers');
+      if(ctx.chat&&(!ctx.chat.columns.isConnected || ctx.chat.grid!==grid || ctx.chat.panel!==panel || ctx.chat.log!==log || ctx.chat.toggle!==toggle)){
+        ctx.chat.close();ctx.chat=null;
+      }
+      if(!ctx.chat && grid && panel && log)ctx.chat=chat(ctx,grid,panel,log,toggle);
+      if(ctx.presets && (ctx.presets.field!==field || !ctx.presets.box.isConnected)){
+        ctx.presets.close();ctx.presets=null;
+      }
+      if(field && !ctx.presets){
+        if(!c && Date.now()<ctx.deadline){clearTimeout(waiting);waiting=setTimeout(mount,150);}
+        else ctx.presets=presetBox(ctx,field,c);
+      }
+    }
+  }
+  function stop(){
+    observer?.disconnect();observer=null;clearTimeout(waiting);
+    for(const ctx of instances.values()){ctx.chat?.close();ctx.presets?.close();}
+    instances.clear();
+  }
+  function start(){
+    if(!document.body)return;
+    observer?.disconnect();
+    observer=new MutationObserver(records=>{
+      if(scheduled)return;
+      const match=roots+','+tabs+',.tt-lobby-columns,.tt-room-presets';
+      for(const r of records){
+        if(r.type==='attributes'||[...r.addedNodes,...r.removedNodes].some(n=>n.nodeType===1 && (n.matches(match)||n.querySelector(match)))){
+          scheduled=true;queueMicrotask(mount);return;
+        }
+      }
+    });
+    observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-controller',...modes.map(id=>'data-'+id+'-target')]});
+    mount();
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
+  for(const name of ['turbo:load','turbo:render'])document.addEventListener(name,start);
+  document.addEventListener('turbo:before-cache',stop);
+  window.addEventListener('pageshow',start);window.addEventListener('pagehide',stop);
+})();
 
 (() => {
   'use strict';
@@ -5790,13 +6255,13 @@ void(async()=>{
     const meta = payload?.ranking || payload?.meta || {};
     if (meta.movie_id != null && String(meta.movie_id) !== movie) throw Error('別の譜面の記録です。');
     const rows = payload?.typing_log || payload?.log;
-    if (!Array.isArray(rows) || !rows.length) throw Error('この記録には再生できる打鍵ログがありません。');
+    if (!Array.isArray(rows) || !rows.length) throw Error('打鍵ログが見つかりませんでした');
     const six = rows[0]?.length >= 6;
     let previous = 0, previousTime = -Infinity;
     const events = rows.map(row => {
-      if (!Array.isArray(row) || row.length < 3) throw Error('未対応のリプレイ形式です。');
+      if (!Array.isArray(row) || row.length < 3) throw Error('未対応の形式です。');
       const at = num(row[0]), score = num(row[2]);
-      if (at === null || score === null || at < previousTime) throw Error('時刻またはスコアを読み取れないリプレイです。');
+      if (at === null || score === null || at < previousTime) throw Error('未対応の形式です。');
       const ok = six ? Number(row[5]) === 1 : score >= previous;
       previous = score; previousTime = at;
       const line=num(row[3]);
@@ -5855,7 +6320,7 @@ void(async()=>{
       const kanaMode=['kana','flick'].includes(g.meta.typing_play_mode);
       f=g.frame={index,n:0,currentCharIndex:0,typingKanaLine:ka,typingRomaLine:ro,nextChar:kanaMode?[...ka]:patterns.map(a=>[...a]),alreadyInput:'',alreadyInputRoma:'',kanaMode,unmatched:false,actual:''};
     }
-    const settings={...c._getInputSettings?.(),kanaMode:f.kanaMode}, input=c.inputController;
+    const settings={...(c._getInputSettings?.()||c._inputSettings||{}),kanaMode:f.kanaMode}, input=c.inputController;
     for(;f.n<n;f.n++){
       const e=entries[f.n]; if(!e.ok)continue;
       f.actual+=e.key;
@@ -5903,13 +6368,14 @@ void(async()=>{
 
   function setup(root, id, movie) {
     const target = name => root.querySelector('[data-' + id + '-target~="' + name + '"]');
+    const battle=id==='battle-play';
     const ctx = {root, id, movie, dead:false};
     const panel = element('details',null,'tt-ghost-picker'), summary = element('summary','リプレイと競う');
     const controls = element('div',null,'tt-ghost-controls');
     const source = element('select'), choices = element('select');
     source.setAttribute('aria-label','リプレイの取得先');
     choices.className='tt-ghost-choices';
-    choices.setAttribute('aria-label','競うリプレイを選択');
+    choices.setAttribute('aria-label','リプレイ記録を選択');
     source.append(opt('mine','自分のプレイ履歴'), opt('rank','この譜面のランキング'));
     const more = element('button','次の履歴を表示'), refresh = element('button','再読み込み');
     const off = element('button','相手を解除');
@@ -5922,7 +6388,7 @@ void(async()=>{
     for(const [key,role,parent] of [['typedText','typed',main],['currentChar','current',main],['untypedText','untyped',main],['typedSub','typed',sub],['untypedSub','untyped',sub]]){
       const span=element('span',null,'tt-ghost-'+role);parent.append(span);targets[key]=span;
     }
-    hud.setAttribute('aria-label','相手の現在のライン');hud.append(badge,scoreLine,main,sub,miss);hud.hidden=true;
+    hud.setAttribute('aria-label','現在のライン');hud.append(badge,scoreLine,main,sub,miss);hud.hidden=true;
     function appearance(){
       if(typeof getComputedStyle!=='function')return;
       for(const [to,from] of [[main,target('typingMain')||target('typedText')?.parentElement],[sub,target('typingSub')||target('typedSub')?.parentElement],...Object.entries(targets).map(([k,to])=>[to,target(k)])]){
@@ -5981,7 +6447,7 @@ void(async()=>{
       const r = await fetch(path,{method:post?'POST':'GET',headers,credentials:'same-origin',mode:'same-origin',signal});
       if (!r.ok) {
         if(r.status===401 || r.status===403) throw Error('ログイン状態またはリプレイの閲覧権限を確認してください。');
-        if(r.status===404 && post) throw Error('このリプレイは公開されていないか、保存されていません。');
+        if(r.status===404 && post) throw Object.assign(Error('このリプレイは公開されていないか、保存されていません。'),{status:404});
         throw Error('取得できませんでした（HTTP ' + r.status + '）。');
       }
       if (r.redirected) {
@@ -5989,7 +6455,7 @@ void(async()=>{
         if (/login|sign_in|signup/i.test(landed.pathname)) throw Error('ログイン後に再読み込みしてください。');
         if (new URL(path,location.origin).pathname===HISTORY && (landed.pathname!==HISTORY ||
             landed.searchParams.get('movie_id')!==movie || landed.searchParams.get('tab')!=='typing')) {
-          throw Error('譜面別のタイピング履歴を開けませんでした。ログイン状態を確認してください。');
+          throw Error('タイピング履歴を開けませんでした。ログイン状態を確認してください。');
         }
       }
       if (json) return r.json();
@@ -6012,12 +6478,12 @@ void(async()=>{
             add(found);
           }
           msg(status,'履歴を' + visited.size + 'ページ確認：この譜面のリプレイ ' + items.size + '件。' +
-            (next?' 続きは［次の履歴を表示］。':!items.size?' 再生リンクのある記録だけが対象です。':''));
+            (next?' 続けて検索 : [次の履歴を表示]':!items.size?' 再生リンクのある記録のみ有効です。':''));
         } else {
           next=null; const doc = await read('/movie/show/'+movie,req.signal);
           if(req.signal.aborted || ctx.dead) return;
           add(detailEntries(doc,movie));
-          msg(status,items.size?'入力方式別の上位20位から、再生できる記録を表示しています。':'上位20位に再生可能な記録が見つかりませんでした。');
+          msg(status,items.size?'入力方式別の上位20位から、再生できる記録を表示しています。':'再生可能な記録が見つかりませんでした');
         }
       } catch(e){ if(!req.signal.aborted) msg(status,e.message); }
       finally{if(listRequest===req){loading=false;buttons();void fillMissing();}}
@@ -6041,27 +6507,100 @@ void(async()=>{
         enrich(item,track);summaries.set(item.id,{...item.stats});msg(item.option,item.label);
         ghost={...buildTrack(track,c,Engine),item};pending=null;paintKey=appearanceKey='';
         badge.textContent='相手：'+(item.mine?'自分の履歴':(item.name||'ランキング'))+' · '+item.stats.score+'点'+(track.mode?' · '+track.mode:'');
-        msg(status,'準備完了：'+item.label+'。いつもどおり表示方式を選んで開始してください。');
+        msg(status,'準備完了：'+item.label+'。表示方式を選んで開始してください。');
         tick();
       } catch(e){if(!req.signal.aborted){clearGhost();msg(status,e.message);}}
       finally{if(!ctx.dead) buttons();}
     }
+    let flashTimeout=0,waitUntil=0;
+    function battleStatus(message,short=false){
+      msg(badge,message);
+      hud.hidden=false;
+      if(short)flashTimeout=setTimeout(()=>{if(!ctx.dead&&!ghost)hud.hidden=true;},4800);
+    }
+    async function latestBattle(){
+      if(ctx.dead||!root.isConnected)return;
+      const c=controller();
+      if(!c || (positive(c.movieIdValue)&&String(c.movieIdValue)!==movie)){
+        waitUntil ||= Date.now()+12000;
+        if(Date.now()<waitUntil)timer=setTimeout(latestBattle,120);
+        else battleStatus('前回の記録：プレイヤーと接続できませんでした。',true);
+        return;
+      }
+      if(c.gameState==='finished'||((c.isSpectatorValue || c.isWaitingPlayerValue)&&!c.isPracticeModeValue))return;
+      const req=logRequest=new AbortController();
+      const active=()=>!req.signal.aborted && !ctx.dead && root.isConnected && controller()===c &&
+        positive(c.movieIdValue||root.dataset.battlePlayMovieIdValue)===movie && c.gameState!=='finished';
+      battleStatus('この譜面の前回の記録を検索中…');
+      try{
+        let url=historyURL(movie), page=0, attempts=0;
+        const tried=new Set();
+        while(url && page++<5 && active()){
+          const doc=await read(url,req.signal);
+          if(!active())return;
+          const records=historyEntries(doc,movie,url);
+          const date=item=>Date.parse((item.stats.when||'').replace(' ','T'));
+          if(records.every(o=>Number.isFinite(date(o))))records.sort((a,b)=>date(b)-date(a));
+          for(const item of records){
+            if(tried.has(item.id))continue;
+            tried.add(item.id);
+            let track;
+            try{
+              const payload=await read('/api/ranking/'+item.id+'/typing_log',req.signal,true,true);
+              if(!active())return;
+              track=timeline(payload,movie);
+              if(track.meta.user_id!=null && positive(c.currentUserValue) && String(track.meta.user_id)!==String(c.currentUserValue))throw Error('自分の記録を確認できません。');
+            }catch(err){
+              if(!active())return;
+              if((err.status===404||/打鍵ログがありません/.test(err.message)) && ++attempts<3)continue;
+              throw err;
+            }
+            const Engine=await nativeEngine();
+            if(!active())return;
+            enrich(item,track);
+            ghost={...buildTrack(track,c,Engine),item};paintKey=appearanceKey='';
+            badge.textContent=[tried.size===1?'前回の自分':'直近の再生可能な記録',item.stats.score+'点',track.mode,item.stats.when].filter(Boolean).join(' · ');
+            tick();
+            return;
+          }
+          url=nextHistory(doc,url,movie);
+        }
+        if(active())battleStatus('この譜面で再生できる自分の記録が見つかりません。',true);
+      }catch(e){
+        if(active())battleStatus('前回の記録：'+(e.message||'取得できませんでした。'),true);
+      }finally{
+        if(logRequest===req)logRequest=null;
+        if(!ctx.dead && !ghost && !flashTimeout)hud.hidden=true;
+      }
+    }
+
     function tick(){
+      try{paint();}catch{
+        stopClock();
+        if(battle){ghost=null;battleStatus('前回のリプレイを表示できませんでした。',true);}
+        else{clearGhost();msg(status,'リプレイを表示できませんでした。');}
+      }
+    }
+    function paint(){
       stopClock();
       if(!ghost || ctx.dead || !root.isConnected) return;
       const c=controller();
-      const stage=c?.stateValue;
+      const stage=battle?c?.gameState:c?.stateValue;
+      if(battle && (!c || (positive(c.movieIdValue)&&String(c.movieIdValue)!==movie) || ((c.isSpectatorValue||c.isWaitingPlayerValue)&&!c.isPracticeModeValue))){
+        hud.hidden=end.hidden=true;return;
+      }
       const playing=stage==='playing'||stage==='paused', finished=stage==='finished';
       if(playing && metadataRequest){metadataRequest.abort();metadataRequest=null;}
       hud.hidden=!playing; end.hidden=!finished;
       if(c && (playing || finished)){
-        const started=Boolean(c._playbackStarted), time=Number(c.currentTime)||0;
-        const {f,n,score:theirs,native,last}=ghostFrame(ghost,c,time,started),own=num(c.scoreController?.score);
+        const started=battle?(c._ytEverPlayed!==false||c._ytGaveUp||c._ytError||finished):Boolean(c._playbackStarted);
+        const time=battle?Math.max(0,num(c.headTime)===null?(Number(c._gameTime?.())||0):Number(c.headTime)-(Number(c.timeOffset)||0)):Number(c.currentTime)||0;
+        const {f,n,score:theirs,native,last}=ghostFrame(ghost,c,time,started),own=num(c.scoreController?.score??c.scoreController?.getStatus?.()?.score);
         const line=(a,b)=>'相手 '+format(a)+'　｜　あなた '+(b===null?'—':format(b))+'　｜　差 '+(b===null?'—':delta(b-a));
         msg(scoreLine,line(theirs,own)+(stage==='paused'?'　⏸':''));
         if(finished)msg(end,'リプレイ対戦結果：'+line(ghost.final,own));
         const settings=c.settingsController?.getSettings?.()||{};
-        const roma=(c.inputMode?.kanaMode && settings.kanaModeDisplay==='roma') || c.inputMode?.display==='roma';
+        const roma=battle?c._getDisplayMode?.()==='roma':(c.inputMode?.kanaMode && settings.kanaModeDisplay==='roma') || c.inputMode?.display==='roma';
         const display=roma?'roma':'kana';
         if(main.dataset.mode!==display){
           main.dataset.mode=display;main.className='tt-ghost-line tt-ghost-'+(roma?'roma':'kana');sub.className='tt-ghost-line tt-ghost-'+(roma?'kana':'roma');
@@ -6080,18 +6619,32 @@ void(async()=>{
             const typed=f.kanaMode?f.alreadyInputRoma:f.actual;
             const ref=f.typingRomaLine.join('');
             let tail=0,chars=0;while(tail<f.typingKanaLine.length && chars+f.typingKanaLine[tail].length<=pos){chars+=f.typingKanaLine[tail++].length;}
-            const rest=f.unmatched?(ref.toLowerCase().startsWith(typed.toLowerCase())?ref.slice(typed.length):f.typingRomaLine.slice(tail).join('')):f.nextChar.map(x=>Array.isArray(x)?x[0]:x).join('');
-            const [a,b,d]=roma?[typed,rest.slice(0,1),rest.slice(1)]:[kana.slice(0,pos),kana.slice(pos,pos+1),kana.slice(pos+1)];
-            for(const [k,v]of Object.entries({typedText:a,currentChar:b,untypedText:d,typedSub:roma?kana.slice(0,pos):typed,untypedSub:roma?kana.slice(pos):rest}))msg(targets[k],v);
+            const part=f.nextChar[0],j=f.currentCharIndex;
+            let active=f.kanaMode?(f.typingRomaLine[j]||''):(part?.[0]||'');
+            let rest=part?active+f.typingRomaLine.slice(j+1).join(''):'';
+            if(f.unmatched){
+              rest=ref.toLowerCase().startsWith(typed.toLowerCase())?ref.slice(typed.length):f.typingRomaLine.slice(tail).join('');
+              active=Array.from(rest)[0]||'';
+            }
+            const kanaActive=f.unmatched?(Array.from(kana.slice(pos))[0]||''):(f.typingKanaLine[j]||'');
+            const [a,b,d]=roma?[typed,active,rest.slice(active.length)]:[kana.slice(0,pos),kanaActive,kana.slice(pos+kanaActive.length)];
+            for(const [k,v]of Object.entries({typedText:a,currentChar:b,untypedText:d,typedSub:roma?kana.slice(0,pos):typed,untypedSub:roma?kana.slice(pos):rest}))msg(targets[k],settings.showSpaceSymbol?v.replace(/ /g,'␣'):v);
           }
         }
         const showMiss=last&&!last.ok&&time-last.at<0.25;
         miss.hidden=!showMiss;msg(miss,showMiss?'ミス：'+last.key:'');
       }
+      if(battle&&finished)return;
       if(stage==='playing' && !document.hidden && typeof window.requestAnimationFrame==='function')raf=window.requestAnimationFrame(tick);
       else timer=setTimeout(tick,playing?80:250);
     }
     function mountUI(){
+      if(battle){
+        const line=target('typingMain')||root.querySelector('.battle-typing-ui .typing-main')||target('typingArea');
+        if(line && hud.nextElementSibling!==line)line.before(hud);
+        if(line && end.nextElementSibling!==hud)hud.before(end);
+        return;
+      }
       const mode=target('modeSelect'), play=target('playArea'), typing=target('typingArea'), result=target('resultCard') || target('resultOverlay');
       if(mode && panel.parentNode!==mode) mode.append(panel);
       if(typing && play?.contains(typing) && typing!==play) {
@@ -6100,7 +6653,7 @@ void(async()=>{
       if(result && end.parentNode!==result) result.append(end);
     }
     function destroy(){
-      ctx.dead=true;metadataRequest?.abort();cancelList();clearGhost();panel.remove();hud.remove();end.remove();
+      ctx.dead=true;clearTimeout(flashTimeout);metadataRequest?.abort();cancelList();clearGhost();panel.remove();hud.remove();end.remove();
     }
     for(const e of ['keydown','keyup']) panel.addEventListener(e,ev=>ev.stopPropagation());
     choices.replaceChildren(opt('','記録を選択…'));next=null;buttons();
@@ -6110,41 +6663,51 @@ void(async()=>{
     source.addEventListener('change',()=>void list());
     choices.addEventListener('change',()=>void select());
     off.addEventListener('click',()=>{clearGhost();msg(status,'相手を解除しました。');});
-    Object.assign(ctx,{mountUI,destroy,panel,hud,end});mountUI();return ctx;
+    Object.assign(ctx,{mountUI,destroy,panel,hud,end});mountUI();
+    if(battle){hud.classList.add('tt-battle-ghost');void latestBattle();}
+    return ctx;
   }
 
   function style(){
     if(document.getElementById('tt-ghost-style'))return;
     const s=element('style');s.id='tt-ghost-style';
-    s.textContent='.tt-ghost-picker,.tt-ghost-hud,.tt-ghost-end{box-sizing:border-box;padding:.6rem .85rem;margin:.5rem 0;border:1px solid var(--border-color,#706761);border-radius:.6rem;color:inherit;background:var(--card-bg,transparent);text-align:left}.tt-ghost-picker summary{cursor:pointer;font-weight:650}.tt-ghost-controls{display:flex;gap:.4rem;flex-wrap:wrap;margin:.55rem 0}.tt-ghost-controls select,.tt-ghost-controls button{max-width:100%;min-width:0;font:inherit;color:inherit;background:var(--card-bg,Canvas);border:1px solid #8887;border-radius:.4rem;padding:.25rem .5rem}.tt-ghost-controls .tt-ghost-choices{flex:1 1 100%;width:100%}.tt-ghost-status{font-size:.88em;margin:.35rem 0 0}.tt-ghost-hud strong{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.tt-ghost-line{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.4;min-height:1.35em}.tt-ghost-roma{font-size:var(--roma-font-size,1em);letter-spacing:var(--roma-letter-spacing,normal)}.tt-ghost-kana{font-size:var(--kana-font-size,1em);letter-spacing:var(--kana-letter-spacing,normal)}.tt-ghost-typed{color:var(--typed-color,inherit)}.tt-ghost-current{color:var(--current-char-color,#f79448)}.tt-ghost-untyped{color:var(--untyped-color,inherit)}.tt-ghost-miss[hidden]{display:none!important}.tt-ghost-miss{color:#e14747;text-decoration:line-through}.tt-ghost-hud[hidden],.tt-ghost-end[hidden],.tt-ghost-controls [hidden]{display:none!important}';
+    s.textContent='.tt-battle-ghost{min-width:0;max-width:100%;flex:0 0 auto;grid-column:1/-1;pointer-events:none}.tt-battle-ghost strong,.tt-battle-ghost>div:not(.tt-ghost-line){font-size:.82rem;line-height:1.45}.tt-ghost-picker,.tt-ghost-hud,.tt-ghost-end{box-sizing:border-box;padding:.6rem .85rem;margin:.5rem 0;border:1px solid var(--border-color,#706761);border-radius:.6rem;color:inherit;background:var(--card-bg,transparent);text-align:left}.tt-ghost-picker summary{cursor:pointer;font-weight:650}.tt-ghost-controls{display:flex;gap:.4rem;flex-wrap:wrap;margin:.55rem 0}.tt-ghost-controls select,.tt-ghost-controls button{max-width:100%;min-width:0;font:inherit;color:inherit;background:var(--card-bg,Canvas);border:1px solid #8887;border-radius:.4rem;padding:.25rem .5rem}.tt-ghost-controls .tt-ghost-choices{flex:1 1 100%;width:100%}.tt-ghost-status{font-size:.88em;margin:.35rem 0 0}.tt-ghost-hud strong{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.tt-ghost-line{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.4;min-height:1.35em}.tt-ghost-roma{font-size:var(--roma-font-size,1em);letter-spacing:var(--roma-letter-spacing,normal)}.tt-ghost-kana{font-size:var(--kana-font-size,1em);letter-spacing:var(--kana-letter-spacing,normal)}.tt-ghost-typed{color:var(--typed-color,inherit)}.tt-ghost-current{color:var(--current-char-color,#f79448)}.tt-ghost-untyped{color:var(--untyped-color,inherit)}.tt-ghost-miss[hidden]{display:none!important}.tt-ghost-miss{color:#e14747;text-decoration:line-through}.tt-ghost-hud[hidden],.tt-ghost-end[hidden],.tt-ghost-controls [hidden]{display:none!important}';
     document.head.append(s);
   }
+  const bRoot='[data-controller~="battle-play"]', setting='tt-battle-previous-v1';
+  const battleAttrs=['data-battle-play-movie-id-value','data-battle-play-is-spectator-value','data-battle-play-is-waiting-player-value','data-battle-play-is-practice-mode-value','data-battle-play-current-user-value'];
+  let observer;
   function sync(){
-    const movie=/^\/play\/typing\/([1-9]\d*)\/?$/.exec(location.pathname)?.[1];
-    let root=movie && document.querySelector(rootSelector);
-    const id=root && ids.find(i=>root.matches('[data-controller~="'+i+'"]'));
-    if(root && (root.getAttribute('data-'+id+'-replay-mode-value')==='true' ||
-      (root.hasAttribute('data-'+id+'-movie-id-value') && root.getAttribute('data-'+id+'-movie-id-value')!==movie))) root=null;
-    if(state && (state.root!==root || state.movie!==movie)){state.destroy();state=null;}
-    if(!root || !document.head) return;
+    const solo=/^\/play\/typing\/([1-9]\d*)\/?$/.exec(location.pathname)?.[1];
+    let root=solo?document.querySelector(rootSelector):(GM_getValue(setting,false)===true?document.querySelector(bRoot):null);
+    const id=solo?root && ids.find(i=>root.matches('[data-controller~="'+i+'"]')):'battle-play';
+    const movie=solo||positive(root?.getAttribute(battleAttrs[0]));
+    const identity=solo||battleAttrs.map(k=>root?.getAttribute(k)||'').join(':');
+    if(root && (!movie || root.getAttribute('data-'+id+'-replay-mode-value')==='true' ||
+       (root.hasAttribute('data-'+id+'-movie-id-value') && root.getAttribute('data-'+id+'-movie-id-value')!==movie))) root=null;
+    if(state && (state.root!==root || state.movie!==movie || state.identity!==identity)){state.destroy();state=null;}
+    if(!root || !document.head)return;
     style();
-    if(!state)state=setup(root,id,movie);
+    if(!state){state=setup(root,id,movie);state.identity=identity;}
     else state.mountUI();
   }
-  let observer;
-  function stop(){observer?.disconnect();if(state)state.destroy();state=null;}
+  function stop(){observer?.disconnect();observer=null;if(state)state.destroy();state=null;}
   function start(){
-    observer?.disconnect();sync();
-    if(!/^\/play\/typing\/\d+\/?$/.test(location.pathname)||!document.body)return;
-    const watch = rootSelector+','+ids.flatMap(id=>['modeSelect','playArea','typingArea','resultCard','resultOverlay'].map(k=>'[data-'+id+'-target~="'+k+'"]')).join(',');
+    observer?.disconnect();
+    if(!document.body)return;
+    sync();
+    const watch=[bRoot,rootSelector,...[...ids,'battle-play'].flatMap(id=>['modeSelect','playArea','typingArea','typingMain','resultCard','resultOverlay'].map(k=>'[data-'+id+'-target~="'+k+'"]'))].join(',');
     observer=new MutationObserver(records=>{
-      if(state && (!state.root.isConnected || !state.panel.isConnected && state.root.querySelector('[data-'+state.id+'-target~="modeSelect"]')))return sync();
-      for(const r of records)for(const node of r.addedNodes){
-        if(node.nodeType===1 && (node.matches(watch)||node.querySelector(watch)))return sync();
+      if(state && (!state.root.isConnected || state.id!=='battle-play'&&!state.panel.isConnected&&state.root.querySelector('[data-'+state.id+'-target~="modeSelect"]')))return sync();
+      for(const r of records){
+        if(r.type==='attributes' && (r.target===state?.root || r.target.matches(bRoot+','+rootSelector)))return sync();
+        for(const node of r.addedNodes)if(node.nodeType===1&&(node.matches(watch)||node.querySelector(watch)))return sync();
       }
     });
-    observer.observe(document.body,{subtree:true,childList:true});
+    observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['data-controller',...battleAttrs]});
   }
+  document.addEventListener('tt-assist-battle-replay',()=>{if(observer)sync();});
+  if(typeof GM_addValueChangeListener==='function')GM_addValueChangeListener(setting,(_key,_prev,_next,remote)=>{if(remote&&observer)sync();});
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
   for(const e of ['turbo:load','turbo:render'])document.addEventListener(e,start);
   document.addEventListener('turbo:before-cache',stop);

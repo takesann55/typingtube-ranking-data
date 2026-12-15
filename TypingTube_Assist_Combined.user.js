@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TypingTube アシスト
 // @namespace    https://typing-tube.net/
-// @version      8.2.0
+// @version      8.2.1
 // @description  ユーザー識別カラー・フォロー、ブロックユーザー表示・コメントリアクション表示切替・ライブリアクション一括送信・過去ランキングから検索・拡張プレイリストの追加・プレイ中のフォーカス・tabキーでかな入力に切り替え・等幅フォント設定・リプレイ対戦・全体チャットの右側表示・ルーム設定プリセット・更新案内
 // @match        https://typing-tube.net/*
 // @match        https://www.typing-tube.net/*
@@ -22,14 +22,18 @@
 (() => {
   'use strict';
   const TT_RELEASE = {
-    version: '8.2.0',
-    updatedAt: '2026y/12m/15d JST 12:00',
+    version: '8.2.1',
+    updatedAt: '2026y/12m/15d 18:54',
     changes: [
+      '8.2.1の更新内容',
+      '個人プレイと曲のオンライン対戦で、リプレイ側のミスは文字を表示せず、設定した色でリプレイ欄だけが光るようになりました。',
+      '対戦と観戦中の練習で、入力済み・現在・未入力の間の余分な空白を詰めます。設定の「入力」または「その他」→「見本フォント」で切り替えられます（初期設定はオン）。',
+      'この更新内容ウィンドウは、今後、新しいバージョンを初めて開いたときに一度だけお知らせします。',
+      '8.2.0の更新内容',
       'ライブイベントの仕様変更に伴い、リアクションをまとめて送る機能の改善をしました。',
       'ルーム一覧の右側で全体チャットを広く読めます。狭い画面では下に表示します',
       '曲・単語帳ごとにルーム作成時のプリセット設定を保存できます。さらに、次回の初期設定を選べます。',
-      '設定 → その他に、「前回の自分と競う」を追加、「プレイ時のフォントの変更オプション」と移動しました。(試験的)デフォルトではOFFになっています。ぜひ試してみてください',
-      'この更新内容ウィンドウは、今後、新しいバージョンを初めて開いたときに一度だけお知らせします。'
+      '設定 → その他に、「前回の自分と競う」を追加、「プレイ時のフォントの変更オプション」と移動しました。(試験的)デフォルトではOFFになっています。ぜひ試してみてください'
     ]
   };
   if(window.top!==window || document.__ttReleaseInstalled)return;
@@ -113,7 +117,8 @@
       font: FONTS.includes(value?.font) ? value.font : 'Consolas',
       uppercase: value?.uppercase === true,
       size: metric(value?.size, 8, 96),
-      spacing: metric(value?.spacing, -3, 20)
+      spacing: metric(value?.spacing, -3, 20),
+      joinBattle: value?.joinBattle !== false
     };
   }
 
@@ -134,7 +139,85 @@
   const options = new Map();
   const tabPane = '[data-typing--settings-target~="tabContent"][data-tab], [data-typing-settings-target~="tabContent"][data-tab]';
   const tabButton = '[data-typing--settings-tab-param],[data-typing-settings-tab-param]';
-  const tabWatch = tabPane + ',' + tabButton;
+  const runs = [
+    ['battle-play', 'typedText', 'currentChar', 'untypedText'],
+    ['battle-play', 'typedSub', 'untypedSub'],
+    ['vocabulary-battle-play', 'kanaTyped', 'kanaCurrent', 'kanaRest'],
+    ['vocabulary-battle-play', 'romaTyped', 'romaRest']
+  ].map(([mode,...names]) => targets([mode], names));
+  const firstRun = runs.map(parts => parts[0]).join(',');
+  const joined = 'data-tt-battle-joined';
+  const spaces = new WeakMap();
+  function restoreLine(row) {
+    row.removeAttribute(joined);
+    for (const node of row.childNodes) {
+      if (!spaces.has(node)) continue;
+      if (node.data === '') node.data = spaces.get(node);
+      spaces.delete(node);
+    }
+  }
+  function joinLine(row) {
+    if (!row || !row.isConnected) return;
+    const parts = row.children;
+    const valid = config.joinBattle && runs.some(seq =>
+      seq.length === parts.length && seq.every((sel,i) => parts[i].matches(sel)));
+    if (!valid) {
+      if (row.hasAttribute(joined)) restoreLine(row);
+      return;
+    }
+    row.toggleAttribute(joined, true);
+    for (const node of row.childNodes) {
+      if (node.nodeType !== 3 || !/^[ \t\n\r\f\u00a0]+$/.test(node.data)) continue;
+      if (!node.previousElementSibling || !node.nextElementSibling) continue;
+      spaces.set(node, node.data);
+      node.data = '';
+    }
+  }
+  function joinInside(scope) {
+    if (!config.joinBattle) return;
+    if (scope.matches?.(firstRun)) joinLine(scope.parentElement);
+    for (const node of scope.querySelectorAll(firstRun)) joinLine(node.parentElement);
+  }
+  function resetJoins() {
+    for (const row of document.querySelectorAll('['+joined+']')) restoreLine(row);
+  }
+
+  const fontControls = ['romaLetterSpacing','kanaLetterSpacing','romaFontSize','kanaFontSize'].map(k=>'[data-setting="'+k+'"]').join(',');
+  const joinLabel = '対戦中の入力済み・現在・未入力の間の余分な空白を詰める';
+  function syncJoinChecks() {
+    for (const el of document.querySelectorAll('.tt-battle-spacing input')) el.checked = config.joinBattle;
+  }
+  function placeJoinCheck(pane, isInput) {
+    const found = pane.querySelector('.tt-battle-spacing');
+    if (!isInput) { found?.remove(); return; }
+    const anchor = pane.querySelector('[data-setting="romaLetterSpacing"]') || pane.querySelector(fontControls);
+    const section = anchor?.closest('fieldset,details,.settings-group,.setting-group,.settings-section,.setting-section,.settings-block');
+    const parent = section && pane.contains(section) ? section : pane;
+    if (found && parent === found.parentElement) return;
+    const label = found || document.createElement('label');
+    if (!found) {
+      label.className = 'tt-battle-spacing';
+      label.setAttribute('data-turbo-temporary','');
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = config.joinBattle;
+      box.addEventListener('change', () => {
+        const next = { ...config, joinBattle: box.checked };
+        try { GM_setValue(KEY, next); }
+        catch { box.checked = config.joinBattle; return; }
+        apply(next);
+      });
+      label.append(box, joinLabel);
+    }
+    if (parent === pane && anchor) {
+      let row = anchor;
+      while (row.parentElement !== pane) row = row.parentElement;
+      row.after(label);
+    } else if (anchor) parent.append(label);
+    else parent.prepend(label);
+  }
+
+  const tabWatch = [tabPane,tabButton,fontControls,'.tt-battle-spacing'].join(',');
   let sheet = null;
 
   function syncMode(root) {
@@ -169,6 +252,18 @@
   function syncStyle() {
     if (!document.head) return;
     sheet = document.getElementById(STYLE_ID) || sheet;
+    if (!document.getElementById('tt-battle-spacing-style')) {
+      const style = document.createElement('style');
+      style.id = 'tt-battle-spacing-style';
+      style.textContent = `
+        [data-tt-battle-joined] { column-gap: 0 !important; }
+        [data-tt-battle-joined] > :not(:last-child) { margin-inline-end:0!important; padding-inline-end:0!important; }
+        [data-tt-battle-joined] > :not(:first-child) { margin-inline-start:0!important; padding-inline-start:0!important; }
+        .tt-battle-spacing { display:flex; align-items:center; gap:9px; padding:9px 0; font-size:.88rem; line-height:1.5; color:inherit; cursor:pointer; }
+        .tt-battle-spacing input { margin:0; flex:0 0 auto; width:17px; height:17px; accent-color:var(--accent,#ff963c); }
+      `;
+      document.head.append(style);
+    }
     if (!css) {
       sheet?.remove();
       return;
@@ -205,7 +300,12 @@
   }
 
   function apply(value) {
+    const wasJoined = config.joinBattle;
     config = normalize(value);
+    if (config.joinBattle !== wasJoined) {
+      if (config.joinBattle) joinInside(document); else resetJoins();
+    }
+    syncJoinChecks();
     const active = Boolean(css);
     css = rules(config);
     syncStyle();
@@ -240,7 +340,7 @@
         header strong { font-size: 16px; }
         #close { font: 20px/1 system-ui; padding: 3px 6px; background: transparent; border-color: transparent; }
         .on { margin: 11px 0; cursor: pointer; font-weight: 600; }
-        #enable, #previous { width: 17px; height: 17px; margin: 0; accent-color: #ff963c; }
+        #enable, #previous, #joinBattle { width: 17px; height: 17px; margin: 0; accent-color: #ff963c; }
         fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
         fieldset:disabled { opacity: .55; }
         fieldset label { display: grid; gap: 4px; font-size: 13px; }
@@ -267,6 +367,7 @@
           </div>
         </fieldset>
         <small>空欄の場合はサイトで指定されている設定を使います。未インストールのフォントは、別の等幅フォントで表示します。</small>
+        <label class="on"><input type="checkbox" id="joinBattle"><span>${joinLabel}</span></label>
         <div id="sample" aria-label="表示サンプル"><span>typing</span>Tube iIl1 Wm0</div>
         <small>大文字にしても入力判定は変わりません。</small>
         <footer><button type="button" id="reset">初期設定に戻す</button><span id="status" role="status">変更は自動保存</span></footer>
@@ -301,6 +402,7 @@
     function render() {
       toggle.toggleAttribute('data-active', Boolean(css));
       enable.checked = config.enabled;
+      byId('joinBattle').checked = config.joinBattle;
       byId('fields').disabled = !config.enabled;
       font.value = config.font + (config.uppercase ? '|upper' : '');
       for (const input of [size, spacing]) {
@@ -340,6 +442,7 @@
     });
     byId('close').addEventListener('click', () => close(true));
     byId('reset').addEventListener('click', () => save(null));
+    byId('joinBattle').addEventListener('change', e => save({ ...config, joinBattle: e.target.checked }));
     enable.addEventListener('change', change);
     font.addEventListener('change', change);
     for (const input of [size, spacing]) {
@@ -373,6 +476,11 @@
     for (const pane of document.querySelectorAll(tabPane)) {
       const owner = pane.closest('.settings-panel,.settings-overlay,[data-controller~="typing--settings"],[data-controller~="typing-settings"]');
       const key = pane.dataset.tab;
+      const inputPane = /^input([_-]settings)?$/i.test(key) || !!pane.querySelector(fontControls) ||
+        !!owner && [...owner.querySelectorAll(tabButton)].some(b =>
+          (b.getAttribute('data-typing--settings-tab-param') || b.getAttribute('data-typing-settings-tab-param')) === key &&
+          /^(入力|input)$/i.test(b.textContent.trim()));
+      placeJoinCheck(pane, inputPane);
       const named = owner && [...owner.querySelectorAll(tabButton)].some(b =>
         (b.getAttribute('data-typing--settings-tab-param') || b.getAttribute('data-typing-settings-tab-param')) === key &&
         /^(その他|other|others|miscellaneous)$/i.test(b.textContent.trim()));
@@ -394,6 +502,7 @@
 
   function refresh() {
     syncStyle();
+    joinInside(document);
     if (!css) {
       clearMarkers();
     } else scan(document);
@@ -407,13 +516,19 @@
     syncStyle();
     let cachePending = false;
     const observer = new MutationObserver(records => {
-      if (css && (!sheet?.isConnected || sheet.parentNode !== document.head)) syncStyle();
+      if (!document.getElementById('tt-battle-spacing-style') || (css && (!sheet?.isConnected || sheet.parentNode !== document.head))) syncStyle();
       if (cachePending) return;
       const changed = new Set(), players = new Set();
       let remount = false;
       for (const record of records) {
-        const node = record.target.nodeType === 1 ? record.target : record.target.parentElement;
+        const node = record.target.nodeType === 1 ? record.target
+          : record.target === document ? document.documentElement : record.target.parentElement;
         if (!node || node === sheet || node === document.head) continue;
+        if (config.joinBattle) {
+          if (node.hasAttribute(joined)) joinLine(node);
+          else if (record.type === 'attributes' && record.attributeName.endsWith('-battle-play-target')) joinLine(node.parentElement);
+          else if (record.type === 'childList' && node.firstElementChild?.matches(firstRun)) joinLine(node);
+        }
         if (css) {
           const guide = node.closest(GUIDE);
           if (guide) changed.add(guide.closest(ROW) || guide);
@@ -433,6 +548,7 @@
         for (const child of record.addedNodes) {
           if (child.nodeType !== 1 || child.classList.contains(HOST_ID) || child === sheet) continue;
           if (child.matches(tabWatch) || child.querySelector(tabWatch)) remount = true;
+          joinInside(child);
           if (css) {
             scan(child, players);
             if (child.matches(DISPLAY) || child.querySelector(DISPLAY)) {
@@ -448,7 +564,7 @@
     });
     observer.observe(document, {
       childList: true, characterData: true, subtree: true, attributes: true,
-      attributeFilter: ['data-tab','data-typing--settings-target','data-typing-settings-target','data-controller', ...[...MODES, ...WORDS, PREVIEW].map(mode => `data-${mode}-target`)]
+      attributeFilter: ['data-tab','data-setting','data-typing--settings-target','data-typing-settings-target','data-controller', ...[...MODES, ...WORDS, PREVIEW].map(mode => `data-${mode}-target`)]
     });
     const resume = () => {
       cachePending = false;
@@ -458,6 +574,8 @@
       cachePending = true;
       for (const ui of options.values()) { ui.close(); ui.host.remove(); }
       options.clear();
+      for (const label of document.querySelectorAll('.tt-battle-spacing')) label.remove();
+      resetJoins();
       clearMarkers();
     });
     document.addEventListener('click', event => {
@@ -502,7 +620,7 @@
 (() => {
   'use strict';
   if (window.top !== window || document.documentElement.hasAttribute('data-tt-extended-playlist')) return;
-  document.documentElement.setAttribute('data-tt-extended-playlist', '8.2.0');
+  document.documentElement.setAttribute('data-tt-extended-playlist', '8.2.1');
 
   const KEY = 'tt-extended-playlist-v1';
   const HISTORY_KEY = 'tt-extended-playlist-proposal-history-v1';
@@ -6322,7 +6440,8 @@ void(async()=>{
     }
     const settings={...(c._getInputSettings?.()||c._inputSettings||{}),kanaMode:f.kanaMode}, input=c.inputController;
     for(;f.n<n;f.n++){
-      const e=entries[f.n]; if(!e.ok)continue;
+      const e=entries[f.n];
+      if(!e.ok){f.missAt=e.at;continue;}
       f.actual+=e.key;
       if(f.unmatched || !f.nextChar.length)continue;
       let result;
@@ -6342,7 +6461,7 @@ void(async()=>{
       }
     }
     const i=started && !native?atTime(g.events,time):0;
-    return {f,n,score:native?.score??(i?g.events[i-1].score:0),native,last:entries[n-1]};
+    return {f,n,score:native?.score??(i?g.events[i-1].score:0),native};
   }
 
   function atTime(events, time) {
@@ -6383,12 +6502,29 @@ void(async()=>{
     status.setAttribute('role','status');
     controls.append(source,choices,refresh,more,off); panel.append(summary,controls,status);
     const hud=element('aside',null,'tt-ghost-hud'),badge=element('strong','リプレイ対戦'),scoreLine=element('div');
-    const main=element('div'), sub=element('div'), miss=element('small',null,'tt-ghost-miss');
+    const main=element('div'), sub=element('div');
     const targets={};
     for(const [key,role,parent] of [['typedText','typed',main],['currentChar','current',main],['untypedText','untyped',main],['typedSub','typed',sub],['untypedSub','untyped',sub]]){
       const span=element('span',null,'tt-ghost-'+role);parent.append(span);targets[key]=span;
     }
-    hud.setAttribute('aria-label','現在のライン');hud.append(badge,scoreLine,main,sub,miss);hud.hidden=true;
+    hud.setAttribute('aria-label','現在のライン');hud.append(badge,scoreLine,main,sub);hud.hidden=true;
+    function stopMiss(){
+      hud.classList.remove('tt-ghost-flashing');
+      hud.style.removeProperty('--tt-flash-color');
+      hud.style.removeProperty('--tt-flash-alpha');
+    }
+    function paintMiss(elapsed,settings){
+      if (!(elapsed>=0 && elapsed<.15) || settings.missEffect===false) {
+        if(hud.classList.contains('tt-ghost-flashing'))stopMiss();
+        return;
+      }
+      const color=settings.missEffectColor;
+      if(typeof color==='string' && /^#(?:[a-f0-9]{3,4}|[a-f0-9]{6}|[a-f0-9]{8})$/i.test(color)){
+        if(hud.style.getPropertyValue('--tt-flash-color')!==color)hud.style.setProperty('--tt-flash-color',color);
+      }else hud.style.removeProperty('--tt-flash-color');
+      hud.style.setProperty('--tt-flash-alpha',(.32*(1-elapsed/.15)).toFixed(3));
+      hud.classList.add('tt-ghost-flashing');
+    }
     function appearance(){
       if(typeof getComputedStyle!=='function')return;
       for(const [to,from] of [[main,target('typingMain')||target('typedText')?.parentElement],[sub,target('typingSub')||target('typedSub')?.parentElement],...Object.entries(targets).map(([k,to])=>[to,target(k)])]){
@@ -6424,7 +6560,7 @@ void(async()=>{
     const cancelList = () => { listRequest?.abort(); listRequest = null; loading = false; };
     const cancelLog = () => { logRequest?.abort(); logRequest = null; pending = null; };
     function clearGhost() {
-      cancelLog(); ghost = null; paintKey=appearanceKey=''; stopClock();
+      cancelLog(); ghost = null; paintKey=appearanceKey=''; stopClock();stopMiss();
       hud.hidden = end.hidden = true; choices.value = ''; off.disabled = true;
     }
     function buttons(){
@@ -6576,7 +6712,7 @@ void(async()=>{
 
     function tick(){
       try{paint();}catch{
-        stopClock();
+        stopClock();stopMiss();
         if(battle){ghost=null;battleStatus('前回のリプレイを表示できませんでした。',true);}
         else{clearGhost();msg(status,'リプレイを表示できませんでした。');}
       }
@@ -6587,15 +6723,16 @@ void(async()=>{
       const c=controller();
       const stage=battle?c?.gameState:c?.stateValue;
       if(battle && (!c || (positive(c.movieIdValue)&&String(c.movieIdValue)!==movie) || ((c.isSpectatorValue||c.isWaitingPlayerValue)&&!c.isPracticeModeValue))){
-        hud.hidden=end.hidden=true;return;
+        stopMiss();hud.hidden=end.hidden=true;return;
       }
       const playing=stage==='playing'||stage==='paused', finished=stage==='finished';
       if(playing && metadataRequest){metadataRequest.abort();metadataRequest=null;}
       hud.hidden=!playing; end.hidden=!finished;
+      if(stage!=='playing'&&hud.classList.contains('tt-ghost-flashing'))stopMiss();
       if(c && (playing || finished)){
         const started=battle?(c._ytEverPlayed!==false||c._ytGaveUp||c._ytError||finished):Boolean(c._playbackStarted);
         const time=battle?Math.max(0,num(c.headTime)===null?(Number(c._gameTime?.())||0):Number(c.headTime)-(Number(c.timeOffset)||0)):Number(c.currentTime)||0;
-        const {f,n,score:theirs,native,last}=ghostFrame(ghost,c,time,started),own=num(c.scoreController?.score??c.scoreController?.getStatus?.()?.score);
+        const {f,n,score:theirs,native}=ghostFrame(ghost,c,time,started),own=num(c.scoreController?.score??c.scoreController?.getStatus?.()?.score);
         const line=(a,b)=>'相手 '+format(a)+'　｜　あなた '+(b===null?'—':format(b))+'　｜　差 '+(b===null?'—':delta(b-a));
         msg(scoreLine,line(theirs,own)+(stage==='paused'?'　⏸':''));
         if(finished)msg(end,'リプレイ対戦結果：'+line(ghost.final,own));
@@ -6631,8 +6768,7 @@ void(async()=>{
             for(const [k,v]of Object.entries({typedText:a,currentChar:b,untypedText:d,typedSub:roma?kana.slice(0,pos):typed,untypedSub:roma?kana.slice(pos):rest}))msg(targets[k],settings.showSpaceSymbol?v.replace(/ /g,'␣'):v);
           }
         }
-        const showMiss=last&&!last.ok&&time-last.at<0.25;
-        miss.hidden=!showMiss;msg(miss,showMiss?'ミス：'+last.key:'');
+        if(stage==='playing')paintMiss(time-f.missAt,settings);
       }
       if(battle&&finished)return;
       if(stage==='playing' && !document.hidden && typeof window.requestAnimationFrame==='function')raf=window.requestAnimationFrame(tick);
@@ -6671,7 +6807,7 @@ void(async()=>{
   function style(){
     if(document.getElementById('tt-ghost-style'))return;
     const s=element('style');s.id='tt-ghost-style';
-    s.textContent='.tt-battle-ghost{min-width:0;max-width:100%;flex:0 0 auto;grid-column:1/-1;pointer-events:none}.tt-battle-ghost strong,.tt-battle-ghost>div:not(.tt-ghost-line){font-size:.82rem;line-height:1.45}.tt-ghost-picker,.tt-ghost-hud,.tt-ghost-end{box-sizing:border-box;padding:.6rem .85rem;margin:.5rem 0;border:1px solid var(--border-color,#706761);border-radius:.6rem;color:inherit;background:var(--card-bg,transparent);text-align:left}.tt-ghost-picker summary{cursor:pointer;font-weight:650}.tt-ghost-controls{display:flex;gap:.4rem;flex-wrap:wrap;margin:.55rem 0}.tt-ghost-controls select,.tt-ghost-controls button{max-width:100%;min-width:0;font:inherit;color:inherit;background:var(--card-bg,Canvas);border:1px solid #8887;border-radius:.4rem;padding:.25rem .5rem}.tt-ghost-controls .tt-ghost-choices{flex:1 1 100%;width:100%}.tt-ghost-status{font-size:.88em;margin:.35rem 0 0}.tt-ghost-hud strong{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.tt-ghost-line{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.4;min-height:1.35em}.tt-ghost-roma{font-size:var(--roma-font-size,1em);letter-spacing:var(--roma-letter-spacing,normal)}.tt-ghost-kana{font-size:var(--kana-font-size,1em);letter-spacing:var(--kana-letter-spacing,normal)}.tt-ghost-typed{color:var(--typed-color,inherit)}.tt-ghost-current{color:var(--current-char-color,#f79448)}.tt-ghost-untyped{color:var(--untyped-color,inherit)}.tt-ghost-miss[hidden]{display:none!important}.tt-ghost-miss{color:#e14747;text-decoration:line-through}.tt-ghost-hud[hidden],.tt-ghost-end[hidden],.tt-ghost-controls [hidden]{display:none!important}';
+    s.textContent='.tt-battle-ghost{min-width:0;max-width:100%;flex:0 0 auto;grid-column:1/-1;pointer-events:none}.tt-battle-ghost strong,.tt-battle-ghost>div:not(.tt-ghost-line){font-size:.82rem;line-height:1.45}.tt-ghost-picker,.tt-ghost-hud,.tt-ghost-end{box-sizing:border-box;padding:.6rem .85rem;margin:.5rem 0;border:1px solid var(--border-color,#706761);border-radius:.6rem;color:inherit;background:var(--card-bg,transparent);text-align:left}.tt-ghost-picker summary{cursor:pointer;font-weight:650}.tt-ghost-controls{display:flex;gap:.4rem;flex-wrap:wrap;margin:.55rem 0}.tt-ghost-controls select,.tt-ghost-controls button{max-width:100%;min-width:0;font:inherit;color:inherit;background:var(--card-bg,Canvas);border:1px solid #8887;border-radius:.4rem;padding:.25rem .5rem}.tt-ghost-controls .tt-ghost-choices{flex:1 1 100%;width:100%}.tt-ghost-status{font-size:.88em;margin:.35rem 0 0}.tt-ghost-hud strong{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.tt-ghost-line{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.4;min-height:1.35em}.tt-ghost-roma{font-size:var(--roma-font-size,1em);letter-spacing:var(--roma-letter-spacing,normal)}.tt-ghost-kana{font-size:var(--kana-font-size,1em);letter-spacing:var(--kana-letter-spacing,normal)}.tt-ghost-typed{color:var(--typed-color,inherit)}.tt-ghost-current{color:var(--current-char-color,#f79448)}.tt-ghost-untyped{color:var(--untyped-color,inherit)}.tt-ghost-hud{position:relative}.tt-ghost-hud.tt-ghost-flashing::after{content:"";display:block;position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:var(--tt-flash-color,var(--miss-effect-color,#d4836a));opacity:var(--tt-flash-alpha,0)}.tt-ghost-hud[hidden],.tt-ghost-end[hidden],.tt-ghost-controls [hidden]{display:none!important}';
     document.head.append(s);
   }
   const bRoot='[data-controller~="battle-play"]', setting='tt-battle-previous-v1';

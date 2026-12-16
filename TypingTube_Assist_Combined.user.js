@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TypingTube アシスト
 // @namespace    https://typing-tube.net/
-// @version      8.2.2
+// @version      8.2.3
 // @description  ユーザー識別カラー・フォロー、ブロックユーザー表示・コメントリアクション表示切替・ライブリアクション一括送信・過去ランキングから検索・拡張プレイリストの追加・プレイ中のフォーカス・tabキーでかな入力に切り替え・等幅フォント設定・リプレイ対戦・全体チャットの右側表示・ルーム設定プリセット・更新案内
 // @match        https://typing-tube.net/*
 // @match        https://www.typing-tube.net/*
@@ -22,19 +22,20 @@
 (() => {
   'use strict';
   const TT_RELEASE = {
-    version: '8.2.2',
-    updatedAt: '2026y/12m/16d 14:28',
+    version: '8.2.3',
+    updatedAt: '2026y/12m/16d 15:04',
     changes: [
+      '8.2.3の更新内容',
+      'ライン音の出力調整しました。設定 → 入力 → 効果音で音量を調整できます（0%でオフ）。かな表示・ローマ字表示の練習にも対応',
+      '標準リプレイで打鍵音・ライン音を使う設定を追加しました。対戦相手のリプレイは常に無音です。',
+      '対戦時は動画とプレイ枠の幅をそろえ、右側にスコアボードを表示します。設定 → その他で倍率を変更できます。',
+      '応援の表示をスコア左にまとめ、更新案内を画面中央に移動しました。',
       '8.2.2の更新内容',
       '過去ランキングの検索欄が表示されない不具合を修正',
       '対戦時のプレイウィンドウ・前回の自分・進行状況バーを広げ、長い行を折り返さず表示します。',
       'メニューバーから対戦時でなくとも拡張プレイリストを編集できます。×で元のページに戻れます。',
       '標準リプレイの歌詞でルビと文字色を反映します。',
       '設定 → 入力 → 効果音に、練習・対戦用のライン開始音と最終ライン終了音を追加しました。音量調整・試聴ができます（初期設定はオフ）。',
-      '8.2.1の更新内容',
-      '個人プレイと曲のオンライン対戦で、リプレイ側のミスは文字を表示せず、設定した色でリプレイ欄だけが光るようになりました。',
-      '対戦と観戦中の練習で、入力済み・現在・未入力の間の余分な空白を詰めます。設定の「入力」または「その他」→「見本フォント」で切り替えられます（初期設定はオン）。',
-      'この更新内容ウィンドウは、今後、新しいバージョンを初めて開いたときに一度だけお知らせします。',
     ]
   };
   if(window.top!==window || document.__ttReleaseInstalled)return;
@@ -47,7 +48,7 @@
     host.id='tt-release-notice';host.setAttribute('data-turbo-temporary','');
     const root=host.attachShadow({mode:'open'});
     root.innerHTML=`<style>
-      :host{all:initial;position:fixed;z-index:2147483600;top:max(12px,env(safe-area-inset-top));right:14px;width:min(408px,calc(100vw - 28px));font:14px/1.6 system-ui,sans-serif;color:#f7f6f5}
+      :host{all:initial;position:fixed;z-index:2147483600;top:50%;left:50%;transform:translate(-50%,-50%);width:min(480px,calc(100vw - 28px));font:14px/1.6 system-ui,sans-serif;color:#f7f6f5}
       section{box-sizing:border-box;max-height:calc(100dvh - 32px);overflow:auto;overscroll-behavior:contain;padding:18px 20px;background:#1d1c21;border:1px solid #59525a;border-radius:14px;box-shadow:0 9px 38px #0007}
       h2{margin:0 24px 0 0;font-size:17px}time{font-size:12px;color:#cbc6c3}
       b{color:#ff9d51}ul{padding:0 0 0 1.35em;margin:13px 0}li{margin:6px 0;white-space:pre-line;overflow-wrap:anywhere}li::marker{color:#ff9d51}
@@ -1474,7 +1475,7 @@ void(async()=>{
 (() => {
   'use strict';
   if (window.top !== window || document.documentElement.hasAttribute('data-tt-extended-playlist')) return;
-  document.documentElement.setAttribute('data-tt-extended-playlist', '8.2.2');
+  document.documentElement.setAttribute('data-tt-extended-playlist', '8.2.3');
 
   const KEY = 'tt-extended-playlist-v1';
   const HISTORY_KEY = 'tt-extended-playlist-proposal-history-v1';
@@ -6986,12 +6987,56 @@ GM_addStyle(`
   if(window.top!==window || document.__ttLineTools)return;
   document.__ttLineTools=true;
   GM_addStyle(`
-    [data-tt-play-pass] { overflow:visible !important; }
-    [data-controller~="battle-play"] :is(.battle-typing-area,[data-battle-play-target~="typingArea"]) {
-      width:var(--tt-play-w,100%) !important; max-width:none !important; min-width:0 !important;
-      margin-left:var(--tt-play-l,0px) !important; margin-right:var(--tt-play-r,0px) !important;
-      box-sizing:border-box !important; overflow-anchor:none;
+    [data-controller~="battle-play"] :is([data-battle-play-target~="typingArea"],.battle-typing-area) { contain:inline-size; min-width:0; }
+    [data-tt-stage-track] { min-width:0 !important; max-width:none !important; width:100% !important; box-sizing:border-box; margin-inline:0 !important; }
+    [data-tt-stage-pass] { overflow:visible !important; }
+    [data-tt-stage-video],[data-tt-stage-play] {
+      width:var(--tt-stage-w) !important; max-width:none !important; min-width:0 !important;
+      align-self:flex-start; justify-self:start; margin-inline:0 !important; box-sizing:border-box !important;
+      translate:var(--tt-stage-x,0px) 0; overflow-anchor:none;
     }
+    [data-tt-stage-play] {zoom:var(--tt-stage-zoom,1);}
+    [data-tt-stage-video]:not(.battle-play-video--hidden) iframe {width:100% !important;max-width:100% !important;}
+    [data-tt-stage-video][data-tt-stage-ratio]:not(.battle-play-video--hidden) {
+      height:var(--tt-stage-h) !important;max-height:none !important;min-height:0 !important;
+      padding-block:0 !important;
+    }
+    [data-tt-stage-video][data-tt-stage-ratio] iframe {height:100% !important;max-height:100% !important;}
+    [data-tt-stage-board] {
+      position:absolute !important;box-sizing:border-box !important;
+      inset:var(--tt-board-y,0px) auto auto var(--tt-board-x,0px) !important;
+      height:var(--tt-board-h) !important;max-height:none !important;min-height:0 !important;
+      width:var(--tt-board-w) !important;min-width:0 !important;max-width:none !important;
+      margin:0 !important;overflow:hidden;transform:none !important;overflow-anchor:none;
+    }
+    [data-tt-stage-board]:not(.is-hidden):not(.scoreboard-none):not([hidden]) {display:flex !important;flex-direction:column !important;}
+    [data-tt-stage-board] :is([data-battle--scoreboard-target~="scoreboardBody"],[data-battle-scoreboard-target~="scoreboardBody"],.battle-scoreboard-body) {
+      flex:1 1 auto !important;min-height:0 !important;height:auto !important;max-height:none !important;overflow-y:auto !important;overflow-x:hidden !important;overscroll-behavior:contain;
+    }
+    [data-tt-stage-board] .battle-score-player { flex:none;min-width:0;max-width:100%; }
+    [data-controller~="battle-play"] .battle-score-player > .battle-cheer-effect {
+      position:absolute !important;inset:auto var(--tt-cheer-right,40%) 0 auto !important;
+      max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap !important;
+      font-size:.9em;line-height:1.15;pointer-events:none;z-index:1;
+    }
+    [data-controller~="battle-play"] .battle-score-row {
+      display:grid !important;grid-template-columns:2.2em minmax(0,1fr) auto auto 5.4em minmax(2em,14%) 3.6em !important;
+      grid-template-rows:auto;align-items:center;gap:0 .28em !important;min-width:0;white-space:nowrap !important;
+    }
+    [data-controller~="battle-play"] .battle-score-row > * { grid-row:1;white-space:nowrap !important;min-width:0 !important;max-width:100%;box-sizing:border-box; }
+    [data-controller~="battle-play"] .battle-score-row > .battle-score-rank { grid-column:1; }
+    [data-controller~="battle-play"] .battle-score-row > .battle-score-name { grid-column:2;overflow:hidden;text-overflow:ellipsis;width:auto !important; }
+    [data-controller~="battle-play"] .battle-score-row > .battle-score-supporter { grid-column:3; }
+    [data-controller~="battle-play"] .battle-score-row > .battle-score-received { grid-column:4; }
+    [data-controller~="battle-play"] .battle-score-row > :is(.battle-score-received,.battle-score-supporter) {
+      position:static !important;display:inline-block;font-size:.82em;line-height:1.1;max-width:5.8em;margin:0 !important;padding-block:0 !important;
+      text-overflow:ellipsis;overflow:hidden;font-variant-numeric:tabular-nums;
+    }
+    [data-controller~="battle-play"] .battle-score-row > .battle-score-value {grid-column:5;width:100% !important;text-align:right;font-variant-numeric:tabular-nums;}
+    [data-controller~="battle-play"] .battle-score-row > .battle-score-progress {grid-column:6;width:100% !important;}
+    [data-controller~="battle-play"] .battle-score-row > .battle-score-miss {grid-column:7;text-align:right;}
+    [data-tt-stage-board] .battle-score-input-row {min-width:0;flex-wrap:nowrap !important;}
+    [data-tt-stage-board] .battle-score-input-text {min-width:0;white-space:nowrap;overflow:hidden;}
     [data-controller~="battle-play"] :is(.battle-typing-ui,[data-battle-play-target~="typingUi"],.progress-bars,.progress-bar-wrap,.tt-battle-ghost,.typing-next-lyric-wrap) {
       box-sizing:border-box; min-width:0 !important; max-width:none !important; width:100% !important;
     }
@@ -7009,82 +7054,179 @@ GM_addStyle(`
     [data-controller~="battle-play"] .typing-next-line-speed { flex-shrink:0;white-space:nowrap; }
     [data-controller~="battle-play"] .tt-battle-ghost { padding-inline:0;border-inline:0; }
     [data-controller~="battle-play"] .tt-battle-ghost > :not(.tt-ghost-line) { padding-inline:.6rem; }
-    .tt-line-cues { display:grid; gap:.6rem; padding:.75rem 0 .25rem; }
-    .tt-line-cues small { color:var(--text-muted,inherit);line-height:1.55; }
-    .tt-line-cue { display:flex; align-items:center; flex-wrap:wrap; gap:.45rem; font-size:.875rem; }
-    .tt-line-cue label { display:flex;align-items:center;gap:.45rem;cursor:pointer;margin-right:auto; }
-    .tt-line-cue input { accent-color:var(--accent,#ed7925);margin:0; }
-    .tt-line-cue [type=range] { width:clamp(5rem,15vw,9rem); }
-    .tt-line-cue [type=checkbox] { width:17px;height:17px; }
-    .tt-line-cue output { min-width:4ch;text-align:right;font-variant-numeric:tabular-nums; }
-    .tt-line-cue button { padding:.25rem .6rem;background:transparent;color:inherit;border:1px solid var(--border-color,#8887);border-radius:.4rem;cursor:pointer;font:inherit; }
-    .tt-line-cue button:hover { background:var(--hover-bg,#8883); }
+    .tt-line-cues {margin-top:.35rem;}
+    .tt-line-cues small {display:block;color:var(--text-muted,inherit);line-height:1.55;margin-top:.35rem;}
+    .tt-line-cue,.tt-replay-option,.tt-play-size .setting-row {display:flex;flex-wrap:wrap;gap:.45rem;align-items:center;justify-content:space-between;}
+    .tt-tone-controls,.tt-line-cues .setting-slider {display:flex;align-items:center;gap:.5rem;}
+    .tt-line-cues .slider-val {min-width:4.5ch;text-align:right;font-variant-numeric:tabular-nums;}
+    .tt-line-cues .tt-tone-preview {font:inherit;font-size:.8rem;padding:.2rem .45rem;white-space:nowrap;background:transparent;color:inherit;border:1px solid var(--border-color,#8887);border-radius:.4rem;cursor:pointer;}
+    .tt-line-cues .tt-tone-preview:disabled {opacity:.45;cursor:default;}
+    .tt-replay-option {margin-top:.45rem;padding-top:.55rem;border-top:1px solid var(--border-color,#8885);}
+    .tt-replay-switch {border:0;padding:0;cursor:pointer;}
+    .tt-play-size .num-value {min-width:5ch;text-align:center;}
     [data-tt-replay-lyric] :is(.typing-lyric,[data-typing-replay-target~="currentLyric"],[data-typing--replay-target~="currentLyric"],[data-typing--game-target~="currentLyric"],[data-typing-game-target~="currentLyric"]) { color:var(--tt-replay-lyric) !important; }
     [data-tt-replay-next-lyric] :is(.typing-next-lyric,[data-typing-replay-target~="nextLyric"],[data-typing--replay-target~="nextLyric"],[data-typing--game-target~="nextLyric"],[data-typing-game-target~="nextLyric"]) { color:var(--tt-replay-next-lyric) !important; }
     [data-tt-replay-typed] :is(.typing-main .typed,.typing-sub .typed,.target-typed,.replay-char-correct) { color:var(--tt-replay-typed) !important; }
     [data-tt-replay-current-char] :is(.typing-main .current,.target-next) { color:var(--tt-replay-current-char) !important; }
     [data-tt-replay-untyped] :is(.typing-main .untyped,.target-remaining) { color:var(--tt-replay-untyped) !important; }
   `);
-  const areaSelector = '[data-controller~="battle-play"] :is(.battle-typing-area,[data-battle-play-target~="typingArea"])';
-  const rowSelector = '.typing-main,.typing-sub,.tt-ghost-line,.tt-bp-kana-line';
-  function fitBattle(area,opened) {
-    const parent = area.parentElement;
-    if (!parent || !area.getClientRects().length) return;
-    const screen = document.documentElement.clientWidth || window.innerWidth;
-    const base = parent.getBoundingClientRect(), origin = getComputedStyle(parent);
-    const px = value => parseFloat(value) || 0;
-    const start = base.left + px(origin.paddingLeft) + px(origin.borderLeftWidth);
-    const end = base.right - px(origin.paddingRight) - px(origin.borderRightWidth);
-    if (end <= start || !screen) return;
-    const frame = area.getBoundingClientRect();
-    let left = 0, right = screen;
-    function reserve(rect, middle) {
-      if (rect.width < 1 || rect.height < 1 || rect.bottom <= frame.top || rect.top >= frame.bottom) return;
-      if (rect.right <= middle && rect.right > 0) left = Math.max(left, rect.right);
-      if (rect.left >= middle && rect.left < screen) right = Math.min(right, rect.left);
-    }
-    for (const side of document.querySelectorAll('.sidebar, .admin-sidebar')) {
-      if (getComputedStyle(side).visibility === 'hidden') continue;
-      const box = side.getBoundingClientRect();
-      if (box.width && box.right>0 && box.left<screen && box.width<screen*.6) {
-        if (box.left<=0) left = Math.max(left,box.right);
-        else if (box.right>=screen-1) right = Math.min(right,box.left);
+  const videoSelector='[data-battle-play-target~="videoArea"],.battle-play-video';
+  const scoreboardSelector='[data-battle--scoreboard-target~="scoreboard"],[data-battle-scoreboard-target~="scoreboard"],.battle-scoreboard';
+  const rowSelector='.typing-main,.typing-sub,.tt-ghost-line,.tt-bp-kana-line';
+  function stageGeometry(available,natural,scale,visible){
+    const gap=12, minBoard=330;
+    const side=visible && available>=minBoard+gap+360;
+    const limit=side?available-gap-minBoard:available;
+    const width=Math.max(1,Math.min(Math.round(natural*scale/100),Math.floor(limit)));
+    return {width,zoom:width/natural,side,board:side?available-width-gap:0,gap};
+  }
+  function watchBattle(root){
+    let area,video,board,baseline=0,ratio=0,frame=0,remeasure=true,dead=false;
+    const marked=new Map();
+    const mark=(node,name)=>{
+      if(!marked.has(node))marked.set(node,new Set());
+      marked.get(node).add(name);
+      node.setAttribute(name,'');
+    };
+    function clear() {
+      for(const [node,keys] of marked)for(const key of keys)node.removeAttribute(key);
+      marked.clear();
+      for(const node of [area,video,board])if(node){
+        for(const key of ['stage-x','stage-w','stage-zoom','stage-h','board-x','board-y','board-h','board-w'])node.style.removeProperty('--tt-'+key);
       }
     }
-    for (let branch=area; branch && branch!==document.body; branch=branch.parentElement) {
-      const outer = branch.parentElement;
-      if (!outer) break;
-      const style = getComputedStyle(outer);
-      const rect = outer.getBoundingClientRect();
-      if (outer!==document.body && /^(hidden|clip|scroll|auto)$/.test(style.overflowX)) {
-        const canExpand = /^(hidden|clip)$/.test(style.overflowX) &&
-          outer.closest('[data-controller~="battle-play"]') &&
-          outer.scrollHeight<=outer.clientHeight+1 && rect.width < screen-12;
-        if(canExpand) {
-          outer.setAttribute('data-tt-play-pass','');
-          opened.add(outer);
-        } else {
-          left = Math.max(left, rect.left + px(style.borderLeftWidth));
-          right = Math.min(right, rect.right - px(style.borderRightWidth));
+    const set=(node,key,value)=>{
+      const k='--tt-'+key;
+      if(node.style.getPropertyValue(k)!==value)node.style.setProperty(k,value);
+    };
+    function schedule(measure=false){
+      if(dead)return;
+      if(measure===true)remeasure=true;
+      if(!frame)frame=requestAnimationFrame(layout);
+    }
+    const measure=()=>schedule(true);
+    const resize=typeof ResizeObserver==='function'?new ResizeObserver(()=>schedule()):null;
+    function refreshNodes(){
+      const a=root.querySelector('[data-battle-play-target~="typingArea"],.battle-typing-area');
+      const v=root.querySelector(videoSelector);
+      const b=root.querySelector(scoreboardSelector);
+      if(a===area && video===v && b===board)return;
+      clear();resize?.disconnect();
+      if(video!==v){baseline=0;ratio=0;}
+      area=a;video=v;board=b;remeasure=true;
+      for(const n of [root,area,video,root.parentElement])if(n)resize?.observe(n);
+    }
+    function layout(){
+      frame=0;
+      if(dead || !root.isConnected)return;
+      refreshNodes();
+      if(!area || !area.getClientRects().length)return;
+      if(remeasure)clear();
+      const shown=video && !video.classList.contains('battle-play-video--hidden') && video.getClientRects().length;
+      if(remeasure || !baseline){
+        const box=shown && video.getBoundingClientRect();
+        const movie=shown && video.querySelector('iframe')?.getBoundingClientRect();
+        const rect=movie?.width>100?movie:box;
+        if(rect?.width>100){
+          baseline=rect.width;
+          ratio=rect.height/rect.width;
+        } else if(!baseline)baseline=Math.min(area.parentElement.getBoundingClientRect().width||640,720);
+        remeasure=false;
+      }
+      const visible=board && !board.hidden && !board.matches('.scoreboard-none,.is-hidden') &&
+        !board.contains(area) && !area.contains(board) && board.getClientRects().length && getComputedStyle(board).visibility!=='hidden';
+      const container=root.closest('.main') || root.closest('main') || root.parentElement || root;
+      const bounds=container.getBoundingClientRect();
+      const style=getComputedStyle(container);
+      let left=Math.max(0,bounds.left)+(parseFloat(style.paddingLeft)||0);
+      let right=Math.min(document.documentElement.clientWidth||window.innerWidth,bounds.right)-(parseFloat(style.paddingRight)||0);
+      if(right-left<160)return;
+      if(!marked.size){
+        for(const target of [video,area,board]){
+          if(!target)continue;
+          for(let n=target.parentElement;n && root.contains(n);n=n.parentElement){
+            if(n!==root && video && n.contains(video) && n.contains(area) && (!board || !n.contains(board)))mark(n,'data-tt-stage-track');
+            const css=getComputedStyle(n);
+            if(/^(clip|hidden)$/.test(css.overflowX) && n.scrollHeight<=n.clientHeight+1)mark(n,'data-tt-stage-pass');
+            if(n===root)break;
+          }
         }
       }
-      if (outer===document.body) break;
-      const col = branch===area ? base : branch.getBoundingClientRect();
-      for (const peer of outer.children) {
-        if (peer===branch || !peer.getClientRects().length || /^(absolute|fixed)$/.test(getComputedStyle(peer).position)) continue;
-        reserve(peer.getBoundingClientRect(), (col.left+col.right)/2);
+      left=Math.ceil(left)+4;
+      const size=stageGeometry(Math.floor(right-left)-4,baseline,prefs.scale,visible);
+      const align=(node,role,zoom)=>{
+        mark(node,'data-tt-stage-'+role);
+        set(node,'stage-w',size.width/zoom+'px');
+        set(node,'stage-zoom',String(zoom));
+        const shift=parseFloat(node.style.getPropertyValue('--tt-stage-x'))||0;
+        const correction=left-node.getBoundingClientRect().left;
+        if(Math.abs(correction)>.5)set(node,'stage-x',(shift+correction/zoom)+'px');
+      };
+      if(shown){
+        if(ratio>.2 && ratio<1.4){
+          set(video,'stage-h',Math.round(size.width*ratio)+'px');
+          mark(video,'data-tt-stage-ratio');
+        }
+        align(video,'video',1);
       }
+      align(area,'play',size.zoom);
+      if(board && !size.side)board.removeAttribute('data-tt-stage-board');
+      if(size.side){
+        mark(board,'data-tt-stage-board');
+        const play=area.getBoundingClientRect();
+        const top=shown?Math.min(play.top,video.getBoundingClientRect().top):play.top;
+        set(board,'board-w',size.board+'px');
+        set(board,'board-h',Math.max(1,play.bottom-top)+'px');
+        const pos=board.getBoundingClientRect();
+        const x=parseFloat(board.style.getPropertyValue('--tt-board-x'))||0;
+        const y=parseFloat(board.style.getPropertyValue('--tt-board-y'))||0;
+        const dx=left+size.width+size.gap-pos.left,dy=top-pos.top;
+        if(Math.abs(dx)>.5)set(board,'board-x',x+dx+'px');
+        if(Math.abs(dy)>.5)set(board,'board-y',y+dy+'px');
+      }
+      for(const row of area.querySelectorAll(rowSelector))followText(row);
     }
-    const l = Math.ceil(left)+6, r = Math.floor(right)-6;
-    if (r-l<120) return;
-    for (const [name,value] of [['w',r-l],['l',l-start],['r',end-r]]) {
-      const key = '--tt-play-'+name;
-      const next = value+'px';
-      if (area.style.getPropertyValue(key)!==next) area.style.setProperty(key,next);
+    const parts=[videoSelector,scoreboardSelector,'[data-battle-play-target~="typingArea"]','.battle-typing-area','.tt-battle-ghost','iframe'].join(',');
+    function placeCheer(effect){
+      const player=effect.closest('.battle-score-player');
+      const score=player?.querySelector('.battle-score-value');
+      if(!score)return;
+      const distance=player.getBoundingClientRect().right-score.getBoundingClientRect().left;
+      set(effect,'cheer-right',Math.max(0,distance+5)+'px');
     }
-    for (const row of area.querySelectorAll(rowSelector)) followText(row);
+    const events=new MutationObserver(records=>{
+      const rows=new Set();
+      for(const r of records){
+        if(r.type==='attributes'){
+          if(r.target===video || r.target===board || r.target===area || r.target===document.body || r.target===root)measure();
+          continue;
+        }
+        const row=(r.target.nodeType===1?r.target:r.target.parentElement)?.closest('.tt-ghost-line,.tt-bp-kana-line');
+        if(row)rows.add(row);
+        for(const n of r.addedNodes)if(n.nodeType===1 && n.matches('.battle-cheer-effect'))placeCheer(n);
+        for(const node of [...r.addedNodes,...r.removedNodes]){
+          if(node.nodeType===1 && (node.matches(parts)||node.querySelector(parts))){
+            schedule(node.matches('iframe') || node===video || node===area);
+            break;
+          }
+        }
+      }
+      for(const row of rows)followText(row);
+    });
+    events.observe(root,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['class','hidden']});
+    events.observe(document.body,{attributes:true,attributeFilter:['class']});
+    window.addEventListener('resize',measure);
+    document.addEventListener('tt-play-options',schedule);
+    document.addEventListener('transitionend',sidebar);
+    function sidebar(e){if(e.target.matches?.('.sidebar,.main'))measure();}
+    schedule();
+    return ()=>{
+      dead=true;events.disconnect();resize?.disconnect();cancelAnimationFrame(frame);clear();
+      window.removeEventListener('resize',measure);
+      document.removeEventListener('tt-play-options',schedule);
+      document.removeEventListener('transitionend',sidebar);
+    };
   }
-
   function followText(row) {
     if (!row.clientWidth || row.scrollWidth<=row.clientWidth) return;
     const cursor = row.querySelector('.current,.tt-ghost-current,.tt-bp-kana-current');
@@ -7093,35 +7235,6 @@ GM_addStyle(`
     const point = cursor ? cursor.offsetLeft : typed.offsetWidth;
     row.scrollLeft = Math.max(0, point - row.clientWidth / 3);
   }
-
-  function watchBattle(area) {
-    let frame=0;
-    const opened=new Set();
-    const resize=()=>{ if(!frame)frame=requestAnimationFrame(()=>{frame=0;if(area.isConnected)fitBattle(area,opened);}); };
-    const observer=typeof ResizeObserver==='function' ? new ResizeObserver(resize) : null;
-    for(let n=area;n && n!==document.body;n=n.parentElement)observer?.observe(n);
-    const extra=new MutationObserver(records=>{
-      const rows=new Set();
-      for(const r of records){
-        const row=(r.target.nodeType===1?r.target:r.target.parentElement)?.closest('.tt-ghost-line,.tt-bp-kana-line');
-        if(row)rows.add(row);
-      }
-      for (const row of rows) followText(row);
-    });
-    extra.observe(area,{childList:true,subtree:true,characterData:true});
-    window.addEventListener('resize',resize);
-    document.addEventListener('transitionend',resizeSidebar);
-    function resizeSidebar(e){ if(e.target.matches?.('.sidebar,.main'))resize(); }
-    resize();
-    return ()=>{
-      observer?.disconnect();extra.disconnect();cancelAnimationFrame(frame);
-      window.removeEventListener('resize',resize);
-      document.removeEventListener('transitionend',resizeSidebar);
-      for(const outer of opened)outer.removeAttribute('data-tt-play-pass');
-      for(const key of ['w','l','r'])area.style.removeProperty('--tt-play-'+key);
-    };
-  }
-
 
   const replayIDs = ['typing-replay','typing--replay','typing--game','typing-game'];
   const lyricTargets = replayIDs.flatMap(id=>['currentLyric','nextLyric'].map(k=>'[data-'+id+'-target~="'+k+'"]')).join(',');
@@ -7168,7 +7281,11 @@ GM_addStyle(`
       try {
         const res=await fetch('/api/typing_settings',{credentials:'same-origin',headers:{Accept:'application/json','X-Requested-With':'XMLHttpRequest'}});
         if(res.ok){
-          const values=(await res.json())?.effect_settings;
+          const payload=await res.json();
+          const values=payload?.effect_settings, sound=payload?.input_settings;
+          if(sound)for(const [name,key] of Object.entries({typeSound:'typing_sound',typeSoundVolume:'typing_volume',missSound:'miss_sound',missSoundVolume:'miss_volume'})){
+            if(key in sound)saved[name]=sound[key];
+          }
           if(values)for(const [name,key] of colorMap)if(key in values)saved[name]=values[key];
         }
       }catch{}
@@ -7234,16 +7351,16 @@ GM_addStyle(`
   const soundKey='tt-line-tones-v1';
   const cues=[['line','ライン開始音'],['finish','最終ライン終了音']];
   function preferences(value) {
-    const p={};
+    const scale=value?.scale;
+    const p={replay:value?.replay===true,scale:Number.isFinite(scale)?Math.min(200,Math.max(50,Math.round(scale/10)*10)):100};
     for(const [key] of cues){
-      const volume=value?.[key+'Volume'];
-      p[key]=value?.[key]===true;
-      p[key+'Volume']=Number.isFinite(volume)?Math.min(100,Math.max(0,Math.round(volume))):35;
+      const vol=value?.[key+'Volume'];
+      p[key+'Volume']=value?.[key]===false || !Number.isFinite(vol)?0:Math.min(100,Math.max(0,Math.round(vol)));
     }
     return p;
   }
   let prefs=preferences(GM_getValue(soundKey,{})), audio, resuming;
-  const soundOn=()=>prefs.line || prefs.finish;
+  const soundOn=()=>prefs.lineVolume>0 || prefs.finishVolume>0 || prefs.replay;
   function unlock(){
     try{
       const Audio=window.AudioContext || window.webkitAudioContext;
@@ -7256,7 +7373,7 @@ GM_addStyle(`
   }
   function tone(key,preview=false) {
     const volume=prefs[key+'Volume'];
-    if(!volume || (!preview && !prefs[key]))return;
+    if(!volume)return;
     unlock();
     if(!audio || audio.state!=='running'){
       if(preview && resuming)resuming.then(()=>{if(audio.state==='running')tone(key,true);});
@@ -7270,14 +7387,14 @@ GM_addStyle(`
       osc.type='sine';
       osc.frequency.setValueAtTime(hz,at);
       gain.gain.setValueAtTime(0,at);
-      gain.gain.linearRampToValueAtTime(.14*(volume/100)**1.5,at+.005);
+      gain.gain.linearRampToValueAtTime(.28*(volume/100)**1.5,at+.005);
       gain.gain.exponentialRampToValueAtTime(.0001,at+len);
       osc.connect(gain);gain.connect(audio.destination);
       osc.onended=()=>{osc.disconnect();gain.disconnect();};
       osc.start(at);osc.stop(at+len+.005);
     }
   }
-  for(const e of ['pointerdown','keydown','touchend']){
+  for(const e of ['pointerdown','keydown','touchend','click']){
     document.addEventListener(e,()=>{if(soundOn() && audio?.state!=='running')unlock();},{capture:true,passive:true});
   }
 
@@ -7285,60 +7402,115 @@ GM_addStyle(`
   const soundSection='fieldset,.settings-section,.setting-section,.settings-group,.setting-group';
   function syncFields() {
     for(const row of document.querySelectorAll('.tt-line-cue')){
-      const key=row.dataset.cue;
-      row.querySelector('[type=checkbox]').checked=prefs[key];
-      row.querySelector('[type=range]').value=String(prefs[key+'Volume']);
-      row.querySelector('output').textContent=prefs[key+'Volume']+'%';
+      const volume=prefs[row.dataset.cue+'Volume'];
+      row.querySelector('[type=range]').value=String(volume);
+      const output=row.querySelector('.slider-val');
+      if(output.textContent!==volume+'%')output.textContent=volume+'%';
+      row.querySelector('button').disabled=!volume;
     }
+    for(const sw of document.querySelectorAll('.tt-replay-switch')){
+      sw.setAttribute('aria-checked',String(prefs.replay));
+      sw.classList.toggle('on',prefs.replay);
+    }
+    for(const row of document.querySelectorAll('.tt-play-size')){
+      const n=row.querySelector('.num-value');
+      if(n.textContent!==prefs.scale+'%')n.textContent=prefs.scale+'%';
+      row.querySelector('[data-step="-10"]').disabled=prefs.scale<=50;
+      row.querySelector('[data-step="10"]').disabled=prefs.scale>=200;
+    }
+  }
+  function saveSettings(){
+    GM_setValue(soundKey,{...prefs});
+    syncFields();
+    document.dispatchEvent(new Event('tt-play-options'));
+  }
+  function item(tag,cls,label){
+    const node=document.createElement(tag);
+    node.className=cls;
+    if(label)node.textContent=label;
+    if(tag==='button')node.type='button';
+    return node;
   }
   function mountSounds() {
     const groups=new Set();
     for(const field of document.querySelectorAll(soundFields)){
       const group=field.closest(soundSection);
-      if(group && (group.closest('[data-tab="input"],[data-tab="input_settings"]') || group.closest('[data-controller~="typing--settings"],[data-controller~="typing-settings"],.settings-panel')))groups.add(group);
+      if(group && group.closest('[data-tab="input"],[data-tab="input_settings"],[data-controller~="typing--settings"],[data-controller~="typing-settings"],.settings-panel'))groups.add(group);
     }
     for(const group of groups){
       if(group.querySelector('.tt-line-cues'))continue;
-      const block=document.createElement('div');
-      block.className='tt-line-cues';
+      const block=item('div','tt-line-cues');
       block.setAttribute('data-turbo-temporary','');
-      const save=()=>{GM_setValue(soundKey,{...prefs});syncFields();};
       for(const [key,label] of cues){
-        const row=document.createElement('div');
-        row.className='tt-line-cue';row.dataset.cue=key;
-        const name=document.createElement('label'),box=document.createElement('input');
-        box.type='checkbox';name.append(box,label);
-        box.addEventListener('change',()=>{prefs[key]=box.checked;save();if(box.checked)tone(key,true);});
-        const slider=document.createElement('input'),out=document.createElement('output');
+        const row=item('div','setting-row tt-line-cue');
+        row.dataset.cue=key;
+        const name=item('span','setting-label',label);
+        const controls=item('div','tt-tone-controls');
+        const slider=item('input',''),out=item('span','slider-val');
         slider.type='range';slider.min='0';slider.max='100';slider.step='1';
         slider.setAttribute('aria-label',label+'の音量');
-        const change=()=>{prefs[key+'Volume']=Number(slider.value);out.textContent=slider.value+'%';};
+        const change=()=>{
+          prefs[key+'Volume']=Number(slider.value);
+          out.textContent=slider.value+'%';
+          preview.disabled=Number(slider.value)===0;
+        };
         slider.addEventListener('input',change);
-        slider.addEventListener('change',()=>{change();save();});
-        const preview=document.createElement('button');
-        preview.type='button';preview.textContent='試聴';
+        slider.addEventListener('change',()=>{change();saveSettings();});
+        const preview=item('button','tt-tone-preview','試聴');
         preview.setAttribute('aria-label',label+'を試聴');
         preview.addEventListener('click',()=>tone(key,true));
-        row.append(name,slider,out,preview);block.append(row);
+        const wrap=item('div','setting-slider');
+        wrap.append(slider,out);controls.append(preview,wrap);
+        row.append(name,controls);block.append(row);
       }
-      const note=document.createElement('small');
-      note.textContent='練習・対戦用。最後の入力行は、打ち切った時か時間切れの時に一度だけ終了音を鳴らします。';
-      block.append(note);group.append(block);
+      const row=item('div','setting-row tt-replay-option');
+      const label='リプレイ再生時の効果音';
+      const sw=item('button','toggle-switch tt-replay-switch');
+      sw.setAttribute('role','switch');sw.setAttribute('aria-label',label);
+      sw.addEventListener('click',()=>{
+        prefs.replay=!prefs.replay;
+        if(prefs.replay)unlock();
+        saveSettings();
+      });
+      row.append(item('span','setting-label',label),sw);
+      block.append(row,item('small','','ライン音は0%でオフ。標準リプレイでは打鍵音とライン音の設定を使います。対戦相手のリプレイは常に無音です。'));
+      group.append(block);
+    }
+    for(const pane of document.querySelectorAll('[data-typing--settings-target~="tabContent"][data-tab="other"],[data-typing-settings-target~="tabContent"][data-tab="other"],.settings-panel [data-tab="other"]')){
+      if(pane.querySelector('.tt-play-size'))continue;
+      const section=item('div','settings-section tt-play-size');
+      section.setAttribute('data-turbo-temporary','');
+      const row=item('div','setting-row');
+      const controls=item('div','num-stepper');
+      for(const step of [-10,10]){
+        const btn=item('button','',step<0?'−':'+');
+        btn.dataset.step=String(step);
+        btn.setAttribute('aria-label',step<0?'対戦表示を縮小':'対戦表示を拡大');
+        btn.addEventListener('click',()=>{
+          prefs.scale=Math.min(200,Math.max(50,prefs.scale+step));
+          saveSettings();
+        });
+        if(step===10)controls.append(item('span','num-value'));
+        controls.append(btn);
+      }
+      row.append(item('span','setting-label','動画・プレイ枠の倍率'),controls);
+      section.append(item('div','settings-section-title','オンライン対戦'),row);
+      const font=pane.querySelector('.tt-roma-font-options');
+      if(font)font.after(section);else pane.append(section);
     }
     syncFields();
   }
   GM_addValueChangeListener(soundKey,(_key,_old,value,remote)=>{
-    if(remote){prefs=preferences(value);syncFields();}
+    if(remote){prefs=preferences(value);syncFields();document.dispatchEvent(new Event('tt-play-options'));}
   });
-
 
   function cueTracker(battle,emit){
     let chart, last=-1, previous=-1, finalPlayed=false, endTime=Infinity, playing=false;
     function reset(){previous=-1; finalPlayed=false;playing=false;}
-    return function update(c){
-      const state=battle?c?.gameState:c?.stateValue;
-      if(!c || c.replayModeValue || c._replayEngine ||
-         (battle ? ((c.isSpectatorValue||c.isWaitingPlayerValue) && !c.isPracticeModeValue) : !c.practiceMode)){
+    return function update(c,practice=c?.practiceMode,soloState=c?.stateValue){
+      const state=battle?c?.gameState:soloState;
+      if(!c || c.replayModeValue ||
+         (battle ? ((c.isSpectatorValue||c.isWaitingPlayerValue) && !c.isPracticeModeValue) : !practice)){
         reset();return false;
       }
       if(state==='paused')return false;
@@ -7372,27 +7544,166 @@ GM_addStyle(`
       return true;
     };
   }
+  function replayAudio(root){
+    let log,lyrics,last=-1,previous=-1,cursor=0,finished=false,time=-1,started=false;
+    let saved;
+    function keySound(c,key) {
+      const settings=c.settingsController?.getSettings?.() || saved || {};
+      const miss=key==='missType';
+      if(settings[miss?'missSound':'typeSound']===false)return;
+      const volume=Math.max(0,Math.min(100,Number(settings[miss?'missSoundVolume':'typeSoundVolume']??70)));
+      if(!volume)return;
+      const player=c.soundController;
+      if(player?.buffers?.[key] && player.audioContext){
+        player.play(key,{volume});return;
+      }
+      unlock();
+      if(audio?.state!=='running')return;
+      const start=audio.currentTime;
+      const osc=audio.createOscillator(),gain=audio.createGain();
+      osc.type=miss?'triangle':'sine';
+      osc.frequency.setValueAtTime(miss?260:1550,start);
+      osc.frequency.exponentialRampToValueAtTime(miss?110:670,start+.024);
+      gain.gain.setValueAtTime(.16*volume/100,start);
+      gain.gain.exponentialRampToValueAtTime(.0001,start+(miss ? .075 : .028));
+      osc.connect(gain);gain.connect(audio.destination);
+      osc.onended=()=>{osc.disconnect();gain.disconnect();};
+      osc.start(start);osc.stop(start+.08);
+    }
+    function reset(){
+      previous=-1;cursor=0;finished=false;time=-1;started=false;
+    }
+    function sample(c,inline){
+      if(!prefs.replay || !c || root.closest('[data-controller~="battle-play"],.tt-ghost-hud') ||
+          (inline && (c.activeValue===false || c._videoError))){reset();return false;}
+      const engine=inline?null:c._replayEngine;
+      const rows=inline?c.typingLog:engine?.typingLog;
+      const lines=inline?c.lyrics:engine?.lyrics;
+      if(!lines?.length || !rows?.length){reset();return false;}
+      const done=inline?c._summaryShown:c.stateValue==='finished';
+      const running=inline?(c._rafId!=null || c.player?.getPlayerState?.()===1):c.stateValue==='playing';
+      if(log!==rows || lyrics!==lines){
+        log=rows;lyrics=lines;reset();
+        last=-1;
+        for(let i=0;i<lines.length;i++){
+          if(c.lyricsData?.typingArray?.[i]?.length || lines[i]?.kana?.trim())last=i;
+        }
+        if(last<0)for(const entry of rows)if(Number.isInteger(+entry[3]))last=Math.max(last,+entry[3]);
+        if(!c.settingsController)void savedColors().then(value=>{saved=value;});
+      }
+      if(!running && !done){
+        if(!inline && c.stateValue!=='paused')reset();
+        return false;
+      }
+      if(done && !started)return false;
+      const idx=Number(inline?c.currentLineIndex:engine?.lineIndex);
+      const at=Number(inline?c.player?.getCurrentTime?.():engine?._lastProcessedTime);
+      const size=Number(inline?c.logPointer:engine?._logPointer);
+      if(!Number.isInteger(size)||size<0||size>rows.length)return running;
+      const jump=size<cursor || size-cursor>10 || (time>=0 && (at<time-.1 || at>time+.7));
+      const changed=idx!==previous;
+      if(jump || idx<previous)finished=false;
+      const finish=()=>{if(!finished){finished=true;tone('finish');}};
+      if(!document.hidden && !jump){
+        if(idx>last && previous===last)finish();
+        if(changed && idx>=0 && idx<=last && (lines[idx]?.kana?.trim() || c.lyricsData?.typingArray?.[idx]?.length || idx===last))tone('line');
+        for(let i=cursor;i<size;i++){
+          const row=rows[i];
+          if(at-Number(row[0])>.18)continue;
+          const correct=row.length>=6?Number(row[5])===1:Number(row[2])>=Number(rows[i-1]?.[2]||0);
+          keySound(c,correct?'keyType':'missType');
+          if(Number(row[3])===last && Number(row[4])===1)finish();
+        }
+        if(done && last>=0 && idx===last)finish();
+      }
+      previous=idx;cursor=size;time=at;started=!done;
+      return running && !done;
+    }
+    return {sample,reset};
+  }
   function watchSound(root,id) {
-    const tracker=cueTracker(id==='battle-play',tone);
-    let frame,wait,stopped=false;
+    const battle=id==='battle-play', inline=id.endsWith('replay');
+    const tracker=cueTracker(battle,tone);
+    const replay=battle?null:replayAudio(root);
+    const target=name=>root.querySelector('[data-'+id+'-target~="'+name+'"]');
+    const currentState=()=>root.getAttribute('data-'+id+'-state-value');
+    const replayPage=()=>inline || /\/play\/typing\/\d+\/replay\//.test(location.pathname) ||
+      /^(true|1)$/.test(root.getAttribute('data-'+id+'-replay-mode-value'));
+    const visible=node=>node && !node.hidden && !node.classList.contains('is-hidden') && node.getClientRects().length>0;
+    let frame,wait,stopped=false,fallback='',lastShown=false,finalDone=false;
+    function clearFallback(){fallback='';lastShown=finalDone=false;}
+    function practice(c){
+      return !!(c?.practiceMode || c?.practiceModeValue || target('practiceToggle')?.checked || visible(target('practiceIndicator')));
+    }
+    function domLine(state){
+      if(state==='paused')return;
+      if(state!=='playing' && state!=='finished'){clearFallback();return;}
+      const row=target('typingMain');
+      const count=target('remainingLines')?.textContent?.trim();
+      const current=target('currentChar')?.textContent||'';
+      const rest=target('untypedText')?.textContent||'';
+      const typed=target('typedText')?.textContent||'';
+      const line=[count,target('currentLyric')?.textContent,target('nextLyric')?.textContent].join('|');
+      const playable=!!(current || rest);
+      if(lastShown && !finalDone && (state==='finished' || (fallback && fallback!==line && !playable) ||
+          row?.classList.contains('line-cleared') || (!playable && typed))){
+        finalDone=true;tone('finish');
+      }
+      if(state==='finished'){clearFallback();return;}
+      if(playable && fallback!==line){
+        fallback=line;lastShown=count==='1';finalDone=false;tone('line');
+      }
+    }
+    function check(){
+      const c=controller(root,id);
+      if(!battle && (inline || c?.replayModeValue || replayPage())){
+        tracker(null);clearFallback();
+        return replay.sample(c,inline);
+      }
+      if(!prefs.lineVolume && !prefs.finishVolume){tracker(null);clearFallback();return false;}
+      if(battle)return tracker(c);
+      const state=c?.stateValue || currentState() || (visible(target('playArea'))?'playing':'idle');
+      if(!practice(c)){
+        clearFallback();tracker(null);return false;
+      }
+      if(c?.lyricsData?.typingArray?.length && c.lyricsData.lyricsArray?.length && Number.isInteger(c.count)){
+        clearFallback();
+        return tracker(c,true,state);
+      }
+      domLine(state);
+      return state==='playing';
+    }
     function tick(){
+      frame=wait=0;
       if(stopped || !root.isConnected)return;
       let active=false;
       try {
-        if(soundOn())active=tracker(controller(root,id));
-        else tracker(null);
+        if(soundOn())active=check();
+        else {tracker(null);replay?.reset();clearFallback();}
       }catch{}
       if(active && !document.hidden)frame=requestAnimationFrame(tick);
-      else wait=setTimeout(tick,active?80:180);
+      else if(soundOn())wait=setTimeout(tick,active?80:150);
     }
+    function wake(){
+      if(stopped || frame)return;
+      clearTimeout(wait);frame=requestAnimationFrame(tick);
+    }
+    const stateObserver=new MutationObserver(wake);
+    stateObserver.observe(root,{attributes:true,attributeFilter:['data-'+id+'-state-value','data-'+id+'-active-value','data-'+id+'-is-practice-mode-value']});
+    document.addEventListener('tt-play-options',wake);
+    root.addEventListener('click',wake,true);
+    document.addEventListener('visibilitychange',wake);
     tick();
-    return ()=>{stopped=true;cancelAnimationFrame(frame);clearTimeout(wait);};
+    return ()=>{
+      stopped=true;cancelAnimationFrame(frame);clearTimeout(wait);stateObserver.disconnect();
+      document.removeEventListener('tt-play-options',wake);root.removeEventListener('click',wake,true);
+      document.removeEventListener('visibilitychange',wake);
+    };
   }
-
 
   const live = new Map();
   const roots = [...replayIDs,'battle-play'].map(id=>'[data-controller~="'+id+'"]').join(',');
-  const watchFor = [roots,areaSelector,soundFields,'.tt-line-cues'].join(',');
+  const watchFor = [roots,soundFields,'.tt-line-cues','.tt-play-size','[data-tab="other"]'].join(',');
   function controller(node,id){
     const page=typeof unsafeWindow!=='undefined'?unsafeWindow:window;
     try{return page.Stimulus?.getControllerForElementAndIdentifier(node,id);}catch{return null;}
@@ -7409,13 +7720,13 @@ GM_addStyle(`
       old?.dispose();
       live.set(node,{kind,dispose:create()});
     }
-    for(const area of document.querySelectorAll(areaSelector))track(area,'width',()=>watchBattle(area));
     for(const root of document.querySelectorAll(roots)){
       const id=['battle-play',...replayIDs].find(name=>root.matches('[data-controller~="'+name+'"]'));
       track(root,id,()=>{
-        const stopSound=id.endsWith('replay') ? null : watchSound(root,id);
+        const stopSound=watchSound(root,id);
+        const stopLayout=id==='battle-play' ? watchBattle(root) : null;
         const stopReplay=id==='battle-play' ? null : renderReplay(root,id);
-        return ()=>{stopSound?.();stopReplay?.();};
+        return ()=>{stopSound();stopLayout?.();stopReplay?.();};
       });
     }
     for(const [node,item] of live){

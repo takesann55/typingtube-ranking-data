@@ -24,12 +24,13 @@
   const TT_RELEASE = {
     version: '8.2.4',
     updatedAt: '2026y/12m/16d 15:54',
-    changes: [
+    changes: ['拡張機能で実装させる機能を実行するかをすべて設定タブから変更できるようにしました。',
       '8.2.4の更新内容',
       '対戦・観戦時のスコアボードを動画の高さに合わせ、ミス数とコンボ数の位置をそろえました。',
       '対戦中の長いラインでは、動画の幅から画面右端までプレイ枠が必要な分だけ広がります。',
       '空白行やスキップ案内によってプレイ枠の高さが変わらないようにしました。',
       'ルーム設定に「一人のときにルームを維持」を追加しました。オンにするとホスト一人で待機中のみ、離席中も在席として通知します（初期設定はオフ）。',
+      '設定 → その他 → オンライン対戦で、左右の配置、スコアボードの高さを動画に合わせる機能、長いラインの自動拡張を個別にオン・オフできます（初期設定はすべてオン）。',
       '8.2.3の更新内容',
       'ライン音の出力調整しました。設定 → 入力 → 効果音で音量を調整できます（0%でオフ）。かな表示・ローマ字表示の練習にも対応',
       '標準リプレイで打鍵音・ライン音を使う設定を追加しました。対戦相手のリプレイは常に無音です。',
@@ -7078,35 +7079,36 @@ GM_addStyle(`
       margin-inline:0 !important;padding-inline:0 !important;text-align:center !important;
       font-variant-numeric:tabular-nums;white-space:nowrap;position:static !important;
     }
-    [data-tt-stage-play] :is(.typing-main,.typing-sub,.tt-ghost-line,.tt-bp-kana-line,.typing-lyric,.typing-next-lyric,.typing-next-lyric-wrap) {
+    [data-controller~="battle-play"] :is(.battle-typing-area,[data-battle-play-target~="typingArea"]) :is(.typing-main,.typing-sub,.tt-ghost-line,.tt-bp-kana-line,.typing-lyric,.typing-next-lyric,.typing-next-lyric-wrap) {
       overflow:clip !important;white-space:nowrap !important;overflow-anchor:none;
     }
-    [data-tt-stage-play] :is(.typing-main,.typing-sub,.tt-ghost-line,.tt-bp-kana-line) {
+    [data-controller~="battle-play"] :is(.battle-typing-area,[data-battle-play-target~="typingArea"]) :is(.typing-main,.typing-sub,.tt-ghost-line,.tt-bp-kana-line) {
       min-height:1lh !important;height:1lh !important;
     }
-    [data-tt-stage-play] :is(.typing-lyric,.typing-next-lyric) {
+    [data-controller~="battle-play"] :is(.battle-typing-area,[data-battle-play-target~="typingArea"]) :is(.typing-lyric,.typing-next-lyric) {
       line-height:1.85 !important;min-height:1.85em !important;height:1.85em !important;
     }
-    [data-tt-stage-play] .typing-next-lyric-wrap {display:flex;align-items:center;flex-wrap:nowrap;gap:.5rem;}
-    [data-tt-stage-play] .typing-next-line-speed {line-height:1.25;max-height:1.4em;}
-    [data-tt-stage-play] :is(.typing-lyric,.typing-next-lyric):empty {display:block !important;}
-    [data-tt-stage-play] :is([data-battle-play-target~="interludeSkipIndicator"],.battle-interlude-skip-indicator,[data-battle-play-target~="requiredSpeed"],.battle-required-speed) {
+    [data-controller~="battle-play"] :is(.battle-typing-area,[data-battle-play-target~="typingArea"]) .typing-next-lyric-wrap {display:flex;align-items:center;flex-wrap:nowrap;gap:.5rem;}
+    [data-controller~="battle-play"] :is(.battle-typing-area,[data-battle-play-target~="typingArea"]) .typing-next-line-speed {line-height:1.25;max-height:1.4em;}
+    [data-controller~="battle-play"] :is(.battle-typing-area,[data-battle-play-target~="typingArea"]) :is(.typing-lyric,.typing-next-lyric):empty {display:block !important;}
+    [data-controller~="battle-play"] :is(.battle-typing-area,[data-battle-play-target~="typingArea"]) :is([data-battle-play-target~="interludeSkipIndicator"],.battle-interlude-skip-indicator,[data-battle-play-target~="requiredSpeed"],.battle-required-speed) {
       position:static !important;box-sizing:border-box !important;
       height:1.55rem !important;min-height:1.55rem !important;max-height:1.55rem !important;
       margin-block:0 !important;padding-block:0 !important;line-height:1.55rem !important;
       white-space:nowrap;overflow:clip;flex-shrink:0;overflow-anchor:none;
     }
-    [data-tt-stage-play] :is(.battle-interlude-skip-indicator,[data-battle-play-target~="interludeSkipIndicator"]) {
+    [data-controller~="battle-play"] :is(.battle-typing-area,[data-battle-play-target~="typingArea"]) :is(.battle-interlude-skip-indicator,[data-battle-play-target~="interludeSkipIndicator"]) {
       display:flex !important;align-items:center;justify-content:center;gap:.35em;
     }
-    [data-tt-stage-play] :is(.battle-interlude-skip-indicator,[data-battle-play-target~="interludeSkipIndicator"]).is-hidden {
+    [data-controller~="battle-play"] :is(.battle-typing-area,[data-battle-play-target~="typingArea"]) :is(.battle-interlude-skip-indicator,[data-battle-play-target~="interludeSkipIndicator"]).is-hidden {
       visibility:hidden !important;pointer-events:none;
     }
-    [data-tt-stage-play] :is(.battle-interlude-skip-indicator,[data-battle-play-target~="interludeSkipIndicator"]):not(.is-hidden):not([hidden]) ~ :is(.battle-required-speed,[data-battle-play-target~="requiredSpeed"]),
-    [data-tt-stage-play] :is(.battle-required-speed,[data-battle-play-target~="requiredSpeed"]).is-hidden,
-    [data-tt-stage-play]:has(:is(.battle-required-speed,[data-battle-play-target~="requiredSpeed"]):not(.is-hidden):not([hidden])) :is(.battle-interlude-skip-indicator,[data-battle-play-target~="interludeSkipIndicator"]).is-hidden {
+    [data-controller~="battle-play"] :is(.battle-typing-area,[data-battle-play-target~="typingArea"]) :is(.battle-interlude-skip-indicator,[data-battle-play-target~="interludeSkipIndicator"]):not(.is-hidden):not([hidden]) ~ :is(.battle-required-speed,[data-battle-play-target~="requiredSpeed"]),
+    [data-controller~="battle-play"] :is(.battle-typing-area,[data-battle-play-target~="typingArea"]) :is(.battle-required-speed,[data-battle-play-target~="requiredSpeed"]).is-hidden,
+    [data-controller~="battle-play"] :is(.battle-typing-area,[data-battle-play-target~="typingArea"]):has(:is(.battle-required-speed,[data-battle-play-target~="requiredSpeed"]):not(.is-hidden):not([hidden])) :is(.battle-interlude-skip-indicator,[data-battle-play-target~="interludeSkipIndicator"]).is-hidden {
       display:none !important;
     }
+    [data-controller~="battle-play"] :is(.battle-typing-area,[data-battle-play-target~="typingArea"]):not([data-tt-auto-width]) :is(.typing-main,.typing-sub,.tt-ghost-line,.tt-bp-kana-line) {overflow:hidden !important;}
     .tt-solo-hold { margin:.7rem 0 0; padding:.55rem 0; border-top:1px solid var(--border-color,#8886); }
     .tt-solo-hold .setting-row { display:flex;align-items:center;justify-content:space-between;gap:.5rem; }
     .tt-solo-hold small { display:block; margin-top:.35rem; color:var(--text-muted,inherit); line-height:1.5; }
@@ -7122,7 +7124,11 @@ GM_addStyle(`
     .tt-line-cues .tt-tone-preview {font:inherit;font-size:.8rem;padding:.2rem .45rem;white-space:nowrap;background:transparent;color:inherit;border:1px solid var(--border-color,#8887);border-radius:.4rem;cursor:pointer;}
     .tt-line-cues .tt-tone-preview:disabled {opacity:.45;cursor:default;}
     .tt-replay-option {margin-top:.45rem;padding-top:.55rem;border-top:1px solid var(--border-color,#8885);}
-    .tt-replay-switch {border:0;padding:0;cursor:pointer;}
+    .tt-replay-switch,.tt-play-size .toggle-switch {border:0;padding:0;cursor:pointer;flex-shrink:0;}
+    .tt-play-size .tt-layout-option {flex-wrap:nowrap;}
+    .tt-play-size .tt-layout-option .setting-label {min-width:0;white-space:normal;line-height:1.45;}
+    .tt-play-size .tt-layout-scale[aria-disabled="true"] {opacity:.5;}
+    .tt-play-size .tt-layout-hint {display:block;font-size:.8rem;color:var(--text-muted,inherit);line-height:1.55;margin-top:.35rem;}
     .tt-play-size .num-value {min-width:5ch;text-align:center;}
     [data-tt-replay-lyric] :is(.typing-lyric,[data-typing-replay-target~="currentLyric"],[data-typing--replay-target~="currentLyric"],[data-typing--game-target~="currentLyric"],[data-typing-game-target~="currentLyric"]) { color:var(--tt-replay-lyric) !important; }
     [data-tt-replay-next-lyric] :is(.typing-next-lyric,[data-typing-replay-target~="nextLyric"],[data-typing--replay-target~="nextLyric"],[data-typing--game-target~="nextLyric"],[data-typing-game-target~="nextLyric"]) { color:var(--tt-replay-next-lyric) !important; }
@@ -7141,6 +7147,7 @@ GM_addStyle(`
   }
   function watchBattle(root){
     let area,video,board,baseline=0,ratio=0,frame=0,remeasure=true,dead=false;
+    let layoutKey='';
     const marked=new Map();
     const mark=(node,name)=>{
       if(!marked.has(node))marked.set(node,new Set());
@@ -7184,7 +7191,17 @@ GM_addStyle(`
     }
     function stretch(){
       stretchFrame=0;
-      if(dead || !stage || !area?.isConnected || !area.getClientRects().length)return;
+      if(dead || !area?.isConnected || !area.getClientRects().length)return;
+      if(!prefs.expandLines){
+        for(const row of area.querySelectorAll('.tt-ghost-line,.tt-bp-kana-line')){
+          if(!row.clientWidth || row.scrollWidth<=row.clientWidth)continue;
+          const cursor=row.querySelector('.tt-ghost-current,.tt-bp-kana-current');
+          const typed=row.querySelector('.tt-ghost-typed,.tt-bp-kana-done');
+          if(cursor || typed)row.scrollLeft=Math.max(0,(cursor?cursor.offsetLeft:typed.offsetWidth)-row.clientWidth/3);
+        }
+        return;
+      }
+      if(!stage)return;
       const {left,size,limit}=stage;
       const c=controller(root,'battle-play');
       const index=Number.isInteger(c?.count)?c.count:lineEpoch;
@@ -7213,6 +7230,10 @@ GM_addStyle(`
         if(!node && r.removedNodes[0]?.nodeType===3)queueStretch();
       }
       if(!area || !node || !area.contains(node))return;
+      if(!prefs.expandLines){
+        if(r.type!=='attributes' && node.closest('.tt-ghost-line,.tt-bp-kana-line'))queueStretch();
+        return;
+      }
       if(r.type==='attributes'){
         if(node.matches('.typing-next-line-speed,.tt-battle-ghost,.battle-typing-ui,.typing-main,.typing-sub'))queueStretch();
         return;
@@ -7238,7 +7259,9 @@ GM_addStyle(`
       if(dead || !root.isConnected)return;
       refreshNodes();
       if(!area && !video)return;
-      if(remeasure){clear();currentLine=null;}
+      const key=[prefs.sideLayout,prefs.fitBoard,prefs.expandLines,prefs.scale].join(':');
+      if(key!==layoutKey){layoutKey=key;remeasure=true;}
+      if(remeasure){clear();currentLine=null;stage=null;}
       const shown=video && !video.classList.contains('battle-play-video--hidden') && video.getClientRects().length;
       if(!shown && !area?.getClientRects().length)return;
       if(remeasure || !baseline){
@@ -7259,11 +7282,11 @@ GM_addStyle(`
       let left=Math.max(0,bounds.left)+(parseFloat(style.paddingLeft)||0);
       let right=Math.min(document.documentElement.clientWidth||window.innerWidth,bounds.right)-(parseFloat(style.paddingRight)||0);
       if(right-left<160)return;
-      if(!marked.size){
+      if(!marked.size && (prefs.sideLayout || prefs.expandLines)){
         for(const target of [video,area,board]){
           if(!target)continue;
           for(let n=target.parentElement;n && root.contains(n);n=n.parentElement){
-            if(n!==root && video && area && n.contains(video) && n.contains(area) && (!board || !n.contains(board)))mark(n,'data-tt-stage-track');
+            if(prefs.sideLayout && n!==root && video && area && n.contains(video) && n.contains(area) && (!board || !n.contains(board)))mark(n,'data-tt-stage-track');
             const css=getComputedStyle(n);
             if(/^(clip|hidden)$/.test(css.overflowX) && n.scrollHeight<=n.clientHeight+1)mark(n,'data-tt-stage-pass');
             if(n===root)break;
@@ -7271,7 +7294,13 @@ GM_addStyle(`
         }
       }
       left=Math.ceil(left)+4;
-      const size=stageGeometry(Math.floor(right-left)-4,baseline,prefs.scale,shown && visible);
+      const nativeVideo=shown && !prefs.sideLayout ? video.getBoundingClientRect() : null;
+      if(nativeVideo)left=nativeVideo.left;
+      else if(!prefs.sideLayout && area && !stage)left=area.getBoundingClientRect().left;
+      else if(!prefs.sideLayout && stage)left=stage.left;
+      const size=prefs.sideLayout
+        ? stageGeometry(Math.floor(right-left)-4,baseline,prefs.scale,shown && visible)
+        : {width:nativeVideo?.width || baseline,zoom:1,side:false};
       const align=(node,role,zoom)=>{
         mark(node,'data-tt-stage-'+role);
         set(node,'stage-w',size.width/zoom+'px');
@@ -7280,7 +7309,7 @@ GM_addStyle(`
         const correction=left-node.getBoundingClientRect().left;
         if(Math.abs(correction)>.5)set(node,'stage-x',(shift+correction/zoom)+'px');
       };
-      if(shown){
+      if(shown && prefs.sideLayout){
         if(ratio>.2 && ratio<1.4){
           set(video,'stage-h',Math.round(size.width*ratio)+'px');
           mark(video,'data-tt-stage-ratio');
@@ -7288,12 +7317,25 @@ GM_addStyle(`
         align(video,'video',1);
       }
       const movieBox=shown ? video.getBoundingClientRect() : null;
+      const playing=area && area.getClientRects().length;
+      if(playing && (prefs.sideLayout || prefs.expandLines)){
+        if(!area.hasAttribute('data-tt-stage-play') || Number(area.style.getPropertyValue('--tt-stage-zoom'))!==size.zoom ||
+           !prefs.expandLines)align(area,'play',size.zoom);
+        if(prefs.expandLines)mark(area,'data-tt-auto-width');
+      }
+      const playBox=playing ? area.getBoundingClientRect() : null;
       if(board){
         if(!size.side)board.removeAttribute('data-tt-stage-board');
-        if(movieBox && visible){
+        if(movieBox && visible && prefs.fitBoard){
           mark(board,'data-tt-board-height');
           set(board,'board-h',Math.max(1,movieBox.height)+'px');
-        }else board.removeAttribute('data-tt-board-height');
+        }else{
+          board.removeAttribute('data-tt-board-height');
+          if(size.side){
+            const bottom=Math.max(movieBox.bottom,playBox?.bottom??movieBox.bottom);
+            set(board,'board-h',Math.max(1,bottom-movieBox.top)+'px');
+          }else board.style.removeProperty('--tt-board-h');
+        }
       }
       if(size.side){
         mark(board,'data-tt-stage-board');
@@ -7305,11 +7347,18 @@ GM_addStyle(`
         if(Math.abs(dx)>.5)set(board,'board-x',x+dx+'px');
         if(Math.abs(dy)>.5)set(board,'board-y',y+dy+'px');
       }
-      if(!area || !area.getClientRects().length){stage=null;return;}
-      const end=document.documentElement.clientWidth||window.innerWidth;
-      const limit=Math.max(size.width,Math.floor(end-left)-2);
-      stage={left,size,limit};
-      if(!area.hasAttribute('data-tt-stage-play') || Number(area.style.getPropertyValue('--tt-stage-zoom'))!==size.zoom)align(area,'play',size.zoom);
+      stage=null;
+      if(!playBox)return;
+      if(prefs.expandLines){
+        let end=document.documentElement.clientWidth||window.innerWidth;
+        if(visible){
+          const box=board.getBoundingClientRect();
+          if(box.top<playBox.bottom && box.bottom>playBox.top && box.left>left){
+            end=Math.min(end,box.left-10);
+          }
+        }
+        stage={left,size,limit:Math.max(size.width,Math.floor(end-left)-2)};
+      }
       if(stretchFrame)cancelAnimationFrame(stretchFrame);
       stretch();
     }
@@ -7465,10 +7514,16 @@ GM_addStyle(`
 
 
   const soundKey='tt-line-tones-v1';
+  const layoutOptions=[
+    ['sideLayout','動画を左、スコアボードを右に配置'],
+    ['fitBoard','スコアボードの高さを動画に合わせる'],
+    ['expandLines','長いラインでプレイ枠を右に広げる']
+  ];
   const cues=[['line','ライン開始音'],['finish','最終ライン終了音']];
   function preferences(value) {
     const scale=value?.scale;
     const p={replay:value?.replay===true,scale:Number.isFinite(scale)?Math.min(200,Math.max(50,Math.round(scale/10)*10)):100};
+    for(const [key] of layoutOptions)p[key]=value?.[key]!==false;
     for(const [key] of cues){
       const vol=value?.[key+'Volume'];
       p[key+'Volume']=value?.[key]===false || !Number.isFinite(vol)?0:Math.min(100,Math.max(0,Math.round(vol)));
@@ -7529,10 +7584,16 @@ GM_addStyle(`
       sw.classList.toggle('on',prefs.replay);
     }
     for(const row of document.querySelectorAll('.tt-play-size')){
+      for(const sw of row.querySelectorAll('[data-tt-layout]')){
+        const enabled=prefs[sw.dataset.ttLayout];
+        sw.setAttribute('aria-checked',String(enabled));
+        sw.classList.toggle('on',enabled);
+      }
+      row.querySelector('.tt-layout-scale').setAttribute('aria-disabled',String(!prefs.sideLayout));
       const n=row.querySelector('.num-value');
       if(n.textContent!==prefs.scale+'%')n.textContent=prefs.scale+'%';
-      row.querySelector('[data-step="-10"]').disabled=prefs.scale<=50;
-      row.querySelector('[data-step="10"]').disabled=prefs.scale>=200;
+      row.querySelector('[data-step="-10"]').disabled=!prefs.sideLayout || prefs.scale<=50;
+      row.querySelector('[data-step="10"]').disabled=!prefs.sideLayout || prefs.scale>=200;
     }
   }
   function saveSettings(){
@@ -7596,7 +7657,7 @@ GM_addStyle(`
       if(pane.querySelector('.tt-play-size'))continue;
       const section=item('div','settings-section tt-play-size');
       section.setAttribute('data-turbo-temporary','');
-      const row=item('div','setting-row');
+      const row=item('div','setting-row tt-layout-scale');
       const controls=item('div','num-stepper');
       for(const step of [-10,10]){
         const btn=item('button','',step<0?'−':'+');
@@ -7610,7 +7671,22 @@ GM_addStyle(`
         controls.append(btn);
       }
       row.append(item('span','setting-label','動画・プレイ枠の倍率'),controls);
-      section.append(item('div','settings-section-title','オンライン対戦'),row);
+      section.append(item('div','settings-section-title','オンライン対戦'));
+      for(const [key,label] of layoutOptions){
+        const line=item('div','setting-row tt-layout-option');
+        const toggle=item('button','toggle-switch');
+        toggle.dataset.ttLayout=key;
+        toggle.setAttribute('role','switch');
+        toggle.setAttribute('aria-label',label);
+        toggle.addEventListener('click',()=>{
+          prefs[key]=!prefs[key];
+          saveSettings();
+        });
+        line.append(item('span','setting-label',label),toggle);
+        section.append(line);
+        if(key==='sideLayout')section.append(row);
+      }
+      section.append(item('small','tt-layout-hint','倍率は左右の配置がオンのときに適用します。プレイ枠はスコアボードと重ならない範囲で広がります。'));
       const font=pane.querySelector('.tt-roma-font-options');
       if(font)font.after(section);else pane.append(section);
     }

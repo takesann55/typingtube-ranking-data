@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TypingTube アシスト
 // @namespace    https://typing-tube.net/
-// @version      8.2.1
+// @version      8.2.2
 // @description  ユーザー識別カラー・フォロー、ブロックユーザー表示・コメントリアクション表示切替・ライブリアクション一括送信・過去ランキングから検索・拡張プレイリストの追加・プレイ中のフォーカス・tabキーでかな入力に切り替え・等幅フォント設定・リプレイ対戦・全体チャットの右側表示・ルーム設定プリセット・更新案内
 // @match        https://typing-tube.net/*
 // @match        https://www.typing-tube.net/*
@@ -22,18 +22,19 @@
 (() => {
   'use strict';
   const TT_RELEASE = {
-    version: '8.2.1',
-    updatedAt: '2026y/12m/15d 18:54',
+    version: '8.2.2',
+    updatedAt: '2026y/12m/16d 14:28',
     changes: [
+      '8.2.2の更新内容',
+      '過去ランキングの検索欄が表示されない不具合を修正',
+      '対戦時のプレイウィンドウ・前回の自分・進行状況バーを広げ、長い行を折り返さず表示します。',
+      'メニューバーから対戦時でなくとも拡張プレイリストを編集できます。×で元のページに戻れます。',
+      '標準リプレイの歌詞でルビと文字色を反映します。',
+      '設定 → 入力 → 効果音に、練習・対戦用のライン開始音と最終ライン終了音を追加しました。音量調整・試聴ができます（初期設定はオフ）。',
       '8.2.1の更新内容',
       '個人プレイと曲のオンライン対戦で、リプレイ側のミスは文字を表示せず、設定した色でリプレイ欄だけが光るようになりました。',
       '対戦と観戦中の練習で、入力済み・現在・未入力の間の余分な空白を詰めます。設定の「入力」または「その他」→「見本フォント」で切り替えられます（初期設定はオン）。',
       'この更新内容ウィンドウは、今後、新しいバージョンを初めて開いたときに一度だけお知らせします。',
-      '8.2.0の更新内容',
-      'ライブイベントの仕様変更に伴い、リアクションをまとめて送る機能の改善をしました。',
-      'ルーム一覧の右側で全体チャットを広く読めます。狭い画面では下に表示します',
-      '曲・単語帳ごとにルーム作成時のプリセット設定を保存できます。さらに、次回の初期設定を選べます。',
-      '設定 → その他に、「前回の自分と競う」を追加、「プレイ時のフォントの変更オプション」と移動しました。(試験的)デフォルトではOFFになっています。ぜひ試してみてください'
     ]
   };
   if(window.top!==window || document.__ttReleaseInstalled)return;
@@ -613,6 +614,859 @@
   }
 })();
 
+((startRank) => {
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',startRank,{once:true});
+  else startRank();
+})(function startRankSearch(){
+(() => {
+'use strict';
+
+if(window.top!==window||document.__ttCloudRankInstalled)return;
+document.__ttCloudRankInstalled=true;
+
+const DEFAULT_DATA_URL='https://raw.githubusercontent.com/takesann55/typingtube-ranking-data/main/typingtube_rankings_v001.bin';
+const STORAGE_KEY='tt-cloud-rank-data-url-v006';
+const CHOICE_KEY='tt-cloud-rank-choice-v080';
+const CATALOG_KEY='tt-cloud-rank-catalog-v080';
+const DATE_KEY='tt-cloud-rank-dates-v080';
+const CACHE_TTL=60*60*1000;
+const MAX_RESULTS=100;
+const FILE_PATTERN=/^typingtube_rankings_v(\d+)\.bin$/;
+
+let rows=[],anchor=null,open=false,settingsOpen=false;
+let catalog=[],catalogIdentity='',catalogPromise=null,catalogGeneration=0;
+let loadGeneration=0,loadedLabel='',loadedURL='',datesPromise=null;
+let apiBlockedUntil=0;
+
+const oldURL=GM_getValue(STORAGE_KEY,DEFAULT_DATA_URL);
+let choice=GM_getValue(CHOICE_KEY,null);
+
+if(!choice||!['latest','file','custom'].includes(choice.mode)||typeof choice.url!=='string'){
+  choice={mode:oldURL===DEFAULT_DATA_URL?'latest':'custom',url:oldURL||DEFAULT_DATA_URL};
+}
+
+let dateCache=GM_getValue(DATE_KEY,{});
+if(!dateCache||typeof dateCache!=='object'||Array.isArray(dateCache))dateCache={};
+
+const normalize=value=>String(value).normalize('NFKC').toLocaleLowerCase('ja-JP');
+
+const make=(tag,className,label)=>{
+  const element=document.createElement(tag);
+  if(className)element.className=className;
+  if(label!==undefined)element.textContent=label;
+  return element;
+};
+
+const safeSave=async(key,value)=>{
+  try{
+    await GM_setValue(key,value);
+  }catch(error){
+    console.warn('TypingTube設定の保存に失敗しました。',error);
+  }
+};
+
+function parseRawURL(value) {
+  const url=new URL(value);
+  if(url.protocol!=='https:'||url.hostname!=='raw.githubusercontent.com'){
+    throw new Error('GitHubのRaw URLを指定してください');
+  }
+  const parts=url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+  if(parts.length<4||parts.some(part=>part==='.'||part==='..')){
+    throw new Error('ファイルのURLが不正です');
+  }
+  const[owner,repo,ref,...rest]=parts;
+  const path=rest.join('/');
+  const slash=path.lastIndexOf('/');
+  return{
+    owner,repo,ref,path,
+    dir:slash<0?'':path.slice(0,slash),
+    identity:`${owner}/${repo}/${ref}/${slash<0?'':path.slice(0,slash)}`
+  };
+}
+
+function rawFileURL(source,path) {
+  return`https://raw.githubusercontent.com/${encodeURIComponent(source.owner)}/${encodeURIComponent(source.repo)}/${encodeURIComponent(source.ref)}/${path.split('/').map(encodeURIComponent).join('/')}`;
+}
+
+function apiBase(source) {
+  return`https://api.github.com/repos/${encodeURIComponent(source.owner)}/${encodeURIComponent(source.repo)}`;
+}
+
+function dateText(value) {
+  const date=new Date(value);
+  return value&&Number.isFinite(date.getTime())?
+    new Intl.DateTimeFormat('ja-JP',{
+      timeZone:'Asia/Tokyo',
+      year:'numeric',
+      month:'2-digit',
+      day:'2-digit',
+      hour:'2-digit',
+      minute:'2-digit',
+      hour12:false
+    }).format(date)+'JST':
+    '取得できませんでした';
+}
+
+function captureText(file) {
+  return file.url===DEFAULT_DATA_URL?'収集日:2026y/9m/25d':'収集日:未登録';
+}
+
+function versionText(file) {
+  return`v${file.version} ／ ${captureText(file).replace('収集日：','')}`;
+}
+
+const host=make('div');
+host.id='tt-cloud-id-search-v006';
+const root=host.attachShadow({mode:'open'});
+const css=make('style');
+
+css.textContent=`
+    :host { all: initial; } * { box-sizing: border-box; }
+    button, input, select { font: inherit; }
+    .search-row { display: flex; gap: 5px; align-items: center; height: 100%; font: 14px sans-serif; }
+    .query { flex: 1; min-width: 0; width: 100%; height: 100%; padding: 0 10px;
+      border: 1px solid #aab6c1; border-radius: 6px; background: #fff; color: #17202a; }
+    .query:focus { outline: 2px solid #2680c2; }
+    button { border: 1px solid #aab6c1; border-radius: 6px; background: #fff; color: #17202a;
+      cursor: pointer; padding: 5px 8px; }
+    button:hover { background: #edf3fa; } button:disabled { opacity: .6; cursor: wait; }
+    .gear { height: 100%; flex: none; }
+    .drop { position: absolute; top: calc(100% + 6px); right: 0;
+      width: min(480px, calc(100vw - 24px)); max-height: min(650px, calc(100vh - 100px));
+      overflow: auto; background: #fff; color: #17202a; border: 1px solid #bbc8d3;
+      border-radius: 10px; box-shadow: 0 8px 28px #0005; padding: 12px; font: 14px/1.5 sans-serif; }
+    [hidden] { display: none !important; }
+    .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .head strong { font-size: 15px; } .head-actions { display: flex; align-items: center; gap: 8px; }
+    .status, .catalog-status { color: #425568; margin: 8px 0; overflow-wrap: anywhere; }
+    .settings { border: 1px solid #d9e2ea; border-radius: 7px; padding: 10px; margin: 8px 0; }
+    label { display: block; font-size: 12px; margin: 6px 0 4px; }
+    .settings-row { display: flex; gap: 6px; align-items: center; }
+    .version-select, .url { min-width: 0; flex: 1; width: 100%; padding: 6px;
+      border: 1px solid #aab6c1; border-radius: 5px; background: #fff; color: #17202a; }
+    .note { color: #586a7a; font-size: 12px; margin: 7px 0; }
+    .history { list-style: none; margin: 0 0 10px; padding: 0; max-height: 250px; overflow: auto; }
+    .history-item { border-top: 1px solid #dce5ee; padding: 9px 0; }
+    .history-item.is-selected { background: #edf5ff; }
+    .history-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .history-date, .history-file { font-size: 12px; color: #506273; overflow-wrap: anywhere; }
+    summary { cursor: pointer; font-size: 12px; }
+    .results { list-style: none; padding: 0; margin: 0; }
+    .item { border-top: 1px solid #e1e7ed; padding: 9px 0; overflow-wrap: anywhere; }
+    .title { font-weight: 600; } .meta { color: #425568; margin: 4px 0; }
+    .actions { display: flex; align-items: center; gap: 10px; }
+    a { color: #07569d; text-decoration: underline; }
+`;
+
+root.append(css);
+
+const searchRow=make('div','search-row');
+const query=make('input','query');
+query.type='search';
+query.placeholder='曲IDで検索';
+query.autocomplete='off';
+query.setAttribute('aria-label','曲名からIDを検索');
+
+const gear=make('button','gear','⚙');
+gear.type='button';
+gear.title='ランキングの版・更新履歴';
+
+searchRow.append(query,gear);
+
+const drop=make('div','drop');
+drop.hidden=true;
+
+const head=make('div','head');
+const repoLink=make('a','','GitHubの更新履歴');
+repoLink.href='https://github.com/takesann55/typingtube-ranking-data';
+repoLink.target='_blank';
+repoLink.rel='noopener noreferrer';
+
+const close=make('button','close','×');
+close.type='button';
+close.setAttribute('aria-label','閉じる');
+
+const headActions=make('div','head-actions');
+headActions.append(repoLink,close);
+head.append(make('strong','','月間ランキング 曲ID検索'),headActions);
+
+const status=make('div','status','ランキングを読み込み中…');
+status.setAttribute('aria-live','polite');
+
+const settings=make('section','settings');
+settings.hidden=true;
+
+const versionLabel=make('label','','検索するランキングの版');
+versionLabel.htmlFor='tt-ranking-version';
+
+const versionSelect=make('select','version-select');
+versionSelect.id='tt-ranking-version';
+const refresh=make('button','','履歴を再更新');
+refresh.type='button';
+
+const selectRow=make('div','settings-row');
+selectRow.append(versionSelect,refresh);
+
+const catalogStatus=make('div','catalog-status','確認中…');
+catalogStatus.setAttribute('aria-live','polite');
+
+const history=make('ol','history');
+const explanation=make('p','note','収集日 はランキングが記録された日です。GitHub追加・最終変更はコミット記録の日時で、収集日とは異なります。');
+const advanced=make('details');
+advanced.append(make('summary','','詳細設定：別のRaw URLを使う'));
+
+const urlInput=make('input','url');
+urlInput.type='url';
+urlInput.value=choice.url;
+urlInput.setAttribute('aria-label','ランキングデータのGitHub Raw URL');
+
+const load=make('button','load','読込');
+load.type='button';
+
+const advancedRow=make('div','settings-row');
+advancedRow.append(urlInput,load);
+advanced.append(advancedRow);
+
+settings.append(versionLabel,selectRow,catalogStatus,explanation,history,advanced);
+
+const results=make('ul','results');
+drop.append(head,status,settings,results);
+root.append(searchRow,drop);
+host.setAttribute('data-turbo-temporary','');
+
+function showDrop() {
+  open=true;
+  drop.hidden=false;
+}
+
+function hideDrop() {
+  open=false;
+  drop.hidden=true;
+}
+
+function toggleSettings() {
+  settingsOpen=!settingsOpen;
+  settings.hidden=!settingsOpen;
+  showDrop();
+  if(settingsOpen){
+    versionSelect.focus();
+    void refreshCatalog().then(()=>hydrateDates()).catch(showCatalogError);
+  }
+}
+
+const searchAnchor = '#topbarSearchInput, .topbar input.topbar-search-input, .topbar-search input[data-action*="search#submit"]';
+const measure = typeof ResizeObserver === 'function' ? new ResizeObserver(schedulePosition) : null;
+let queued = false;
+function schedulePosition() {
+  if(queued) return;
+  queued=true;
+  requestAnimationFrame(()=>{queued=false;position();});
+}
+function position() {
+  if(!document.body)return;
+  if(host.parentNode!==document.body){
+    const stale=document.getElementById(host.id);
+    if(stale && stale!==host)stale.remove();
+    document.body.append(host);
+  }
+  const choices=[...document.querySelectorAll(searchAnchor)];
+  const found=choices.find(el=>el.getClientRects().length) || choices[0] || null;
+  if(anchor!==found){
+    measure?.disconnect();
+    anchor=found;
+    if(anchor){
+      measure?.observe(anchor);
+      const actions=anchor.closest('.topbar')?.querySelector('.topbar-actions');
+      if(actions)measure?.observe(actions);
+    }
+  }
+  if(!found?.isConnected || !found.getClientRects().length){
+    host.style.display='none';
+    hideDrop();
+    return;
+  }
+  const rect=found.getBoundingClientRect();
+  const actions=found.closest('.topbar')?.querySelector('.topbar-actions')?.getBoundingClientRect();
+  const edge=actions?.width && actions.left>=rect.right ? actions.left : window.innerWidth-4;
+  const width=Math.min(265,edge-rect.right-16);
+  const inline=width>=160;
+  const left=inline ? rect.right+8 : Math.max(8,Math.min(rect.left,window.innerWidth-273));
+  const top=inline ? rect.top : Math.max(rect.bottom,found.closest('.topbar')?.getBoundingClientRect().bottom||0)+5;
+  Object.assign(host.style,{
+    position:'fixed',zIndex:'2147483000',display:'block',
+    left:Math.round(left)+'px',top:Math.round(top)+'px',
+    width:Math.round(inline?width:Math.min(265,window.innerWidth-left-8))+'px',
+    height:Math.max(30,Math.round(rect.height))+'px'
+  });
+  drop.style.right='auto';
+  drop.style.left=Math.min(0,window.innerWidth-left-Math.min(480,window.innerWidth-24)-12)+'px';
+  drop.style.maxHeight=Math.max(100,window.innerHeight-top-rect.height-18)+'px';
+}
+
+function requestGitHub(url,responseType='json') {
+  const parsed=new URL(url);
+
+  if(parsed.protocol!=='https:'||!['api.github.com','raw.githubusercontent.com'].includes(parsed.hostname)){
+    return Promise.reject(new Error('対応していないデータ取得先です'));
+  }
+
+  const isAPI=parsed.hostname==='api.github.com';
+
+  if(isAPI&&Date.now()<apiBlockedUntil){
+    return Promise.reject(new Error('GitHubの取得が制限されています。時間をおいて再度試行してください'));
+  }
+
+  return new Promise((resolve,reject)=>{
+    GM_xmlhttpRequest({
+      method:'GET',
+      url:parsed.href,
+      responseType,
+      timeout:30000,
+      anonymous:true,
+      nocache:true,
+      headers:isAPI?{
+        Accept:'application/vnd.github+json',
+        'X-GitHub-Api-Version':'2022-11-28'
+      }:{},
+
+      onload:response=>{
+        if(response.status!==200){
+          if(isAPI&&[403,429].includes(response.status)){
+            const reset=response.responseHeaders?.match(/^x-ratelimit-reset:\s*(\d+)/im)?.[1];
+            apiBlockedUntil=Math.max(
+              Date.now()+60*1000,
+              reset?Number(reset)*1000:Date.now()+15*60*1000
+            );
+          }
+
+          reject(new Error(
+            isAPI&&[403,429].includes(response.status)?
+              'GitHubの取得が制限されています。時間をおいて再度試行してください':
+              `HTTP ${response.status}`
+          ));
+          return;
+        }
+
+        try{
+          const data=responseType==='json'?
+            (
+              typeof response.response==='string'?
+                JSON.parse(response.response):
+                response.response??JSON.parse(response.responseText)
+            ):
+            response.response;
+
+          resolve({data,headers:response.responseHeaders||''});
+        }catch(_){
+          reject(new Error('データを読み取れませんでした'));
+        }
+      },
+
+      onerror:()=>reject(new Error('通信に失敗しました')),
+      ontimeout:()=>reject(new Error('失敗:Timeout'))
+    });
+  });
+}
+
+function catalogFromEntries(entries,source) {
+  if(!Array.isArray(entries))throw new Error('ランキング一覧の形式が不正です');
+
+  return entries
+    .filter(entry=>entry.type==='file'||entry.type==='blob')
+    .map(entry=>{
+      const path=entry.path;
+      if(typeof path!=='string')return null;
+
+      const slash=path.lastIndexOf('/');
+      if((slash<0?'':path.slice(0,slash))!==source.dir)return null;
+
+      const name=slash<0?path:path.slice(slash+1);
+      const match=name.match(FILE_PATTERN);
+      if(!match||!Number.isSafeInteger(Number(match[1])))return null;
+
+      return{
+        name,
+        path,
+        sha:entry.sha,
+        version:Number(match[1]),
+        url:rawFileURL(source,path)
+      };
+    })
+    .filter(Boolean)
+    .sort((a,b)=>b.version-a.version||a.name.localeCompare(b.name));
+}
+
+function renderCatalog() {
+  versionSelect.replaceChildren();
+
+  const latest=make('option','',catalog.length?
+    `最新版を自動選択（v${catalog[0].version}）`:
+    '最新版を自動選択'
+  );
+  latest.value='latest';
+  versionSelect.append(latest);
+
+  for(const file of catalog){
+    const date=dateCache[`${catalogIdentity}/${file.path}/${file.sha}`]?.added;
+    const option=make('option','',versionText(file)+(date?` ／ 公開 ${dateText(date).split(' ')[0]}`:''));
+    option.value=file.url;
+    versionSelect.append(option);
+  }
+
+  if(choice.mode!=='latest'&&!catalog.some(file=>file.url===choice.url)){
+    const option=make('option','',choice.mode==='custom'?
+      '個別のURLを使用中':
+      '保存済みの版(未取得)'
+    );
+    option.value=choice.url;
+    versionSelect.append(option);
+  }
+
+  versionSelect.value=choice.mode==='latest'?'latest':choice.url;
+  history.replaceChildren();
+
+  for(const file of catalog){
+    const item=make('li','history-item');
+    item.dataset.url=file.url;
+    item.classList.toggle('is-selected',loadedURL===file.url);
+
+    const heading=make('div','history-header');
+    const button=make('button','',loadedURL===file.url?'使用中':'この版を使う');
+    button.type='button';
+    button.addEventListener('click',()=>{void loadData(file.url,'file');});
+
+    heading.append(make('strong','',`バージョン ${file.version}`),button);
+
+    const dates=make('div','history-date');
+    dates.dataset.path=file.path;
+
+    item.append(
+      heading,
+      make('div','history-file',file.name),
+      make('div','history-date',captureText(file)),
+      dates
+    );
+
+    history.append(item);
+    renderFileDates(file);
+  }
+}
+
+function renderFileDates(file,error='') {
+  const target=Array.from(history.querySelectorAll('[data-path]'))
+    .find(element=>element.dataset.path===file.path);
+
+  if(!target)return;
+
+  const info=dateCache[`${catalogIdentity}/${file.path}/${file.sha}`];
+
+  target.textContent=info?
+    `GitHub追加：${dateText(info.added)} ／ 最終変更：${dateText(info.updated)}`:
+    error?`公開日時：${error}`:'公開日時を確認中…';
+}
+
+function showCatalogError(error) {
+  catalogStatus.textContent=`履歴の取得に失敗：${error.message}。読込済みのランキングは引き続き検索できます。`;
+}
+
+function refreshCatalog(force=false) {
+  if(catalogPromise)return catalogPromise;
+
+  const source=parseRawURL(urlInput.value.trim()||choice.url);
+  const generation=++catalogGeneration;
+
+  catalogPromise=(async()=>{
+    refresh.disabled=true;
+    catalogStatus.textContent='公開されているランキングの版を確認中…';
+
+    try{
+      const cached=GM_getValue(CATALOG_KEY,null);
+      let files;
+
+      if(
+        !force&&
+        cached?.identity===source.identity&&
+        Date.now()-cached.time<CACHE_TTL&&
+        Array.isArray(cached.files)
+      ){
+        files=cached.files;
+      }else{
+        const dir=source.dir.split('/').filter(Boolean).map(encodeURIComponent).join('/');
+        const result=await requestGitHub(
+          `${apiBase(source)}/contents/${dir}?ref=${encodeURIComponent(source.ref)}`
+        );
+
+        let entries=result.data;
+
+        if(Array.isArray(entries)&&entries.length>=1000){
+          const tree=await requestGitHub(
+            `${apiBase(source)}/git/trees/${encodeURIComponent(source.ref)}?recursive=1`
+          );
+          if(tree.data.truncated){
+            throw new Error('全版を確認できませんでした');
+          }
+          entries=tree.data.tree;
+        }
+
+        files=catalogFromEntries(entries,source);
+        if(!files.length){
+          throw new Error('ランキングの版が見つかりません');
+        }
+
+        await safeSave(CATALOG_KEY,{
+          identity:source.identity,
+          time:Date.now(),
+          files
+        });
+      }
+
+      if(generation!==catalogGeneration)return;
+
+      catalog=files;
+      catalogIdentity=source.identity;
+      catalogStatus.textContent=`利用できるランキング：${catalog.length}版（新しい版から表示）`;
+      renderCatalog();
+    }finally{
+      refresh.disabled=false;
+    }
+  })().finally(()=>{
+    catalogPromise=null;
+  });
+
+  return catalogPromise;
+}
+
+async function fileCommitDates(file,source) {
+  const base=`${apiBase(source)}/commits?sha=${encodeURIComponent(source.ref)}&path=${encodeURIComponent(file.path)}&per_page=1`;
+  const newest=await requestGitHub(base);
+
+  if(!Array.isArray(newest.data)||!newest.data.length){
+    throw new Error('コミット履歴なし');
+  }
+
+  const updated=newest.data[0].commit?.committer?.date||newest.data[0].commit?.author?.date;
+  let added=updated;
+
+  const link=newest.headers.match(/^link:\s*(.+)$/im)?.[1]||'';
+  const last=link.split(',')
+    .map(part=>part.match(/<([^>]+)>;\s*rel="last"/))
+    .find(Boolean)?.[1];
+
+  if(last){
+    const lastURL=new URL(last);
+    const expected=new URL(base);
+
+    if(lastURL.origin!==expected.origin||lastURL.pathname!==expected.pathname){
+      throw new Error('履歴リンクが不正です');
+    }
+
+    const oldest=await requestGitHub(lastURL.href);
+    added=oldest.data?.[0]?.commit?.committer?.date||oldest.data?.[0]?.commit?.author?.date;
+  }
+
+  if(!added||!updated)throw new Error('日時が登録されていません');
+  return{added,updated};
+}
+
+function hydrateDates() {
+  if(datesPromise)return datesPromise;
+
+  const identity=catalogIdentity;
+  const files=[...catalog];
+  const source=parseRawURL(urlInput.value.trim()||choice.url);
+
+  datesPromise=(async()=>{
+    for(const file of files){
+      if(catalogIdentity!==identity)break;
+
+      const key=`${identity}/${file.path}/${file.sha}`;
+
+      if(dateCache[key]){
+        renderFileDates(file);
+        continue;
+      }
+
+      try{
+        dateCache[key]=await fileCommitDates(file,source);
+        await safeSave(DATE_KEY,dateCache);
+        renderFileDates(file);
+      }catch(error){
+        renderFileDates(file,error.message);
+
+        if(Date.now()<apiBlockedUntil){
+          for(const remaining of files){
+            if(!dateCache[`${identity}/${remaining.path}/${remaining.sha}`]){
+              renderFileDates(remaining,'GitHubの取得制限中。後で「履歴を更新」を押してください。');
+            }
+          }
+          break;
+        }
+      }
+
+      await new Promise(resolve=>window.setTimeout(resolve,300));
+    }
+
+    if(catalogIdentity===identity)renderCatalogOptions();
+  })().finally(()=>{
+    datesPromise=null;
+  });
+
+  return datesPromise;
+}
+
+function renderCatalogOptions() {
+  for(const option of versionSelect.options){
+    const file=catalog.find(entry=>entry.url===option.value);
+    if(!file)continue;
+
+    const date=dateCache[`${catalogIdentity}/${file.path}/${file.sha}`]?.added;
+    option.textContent=versionText(file)+(date?` ／ 公開 ${dateText(date).split(' ')[0]}`:'');
+  }
+}
+
+async function loadData(url,mode=choice.mode) {
+  const generation=++loadGeneration;
+  const target=url||urlInput.value.trim();
+
+  try{
+    parseRawURL(target);
+  }catch(error){
+    status.textContent=error.message;
+    showDrop();
+    return;
+  }
+
+  status.textContent='ランキングを読み込み中…';
+  load.disabled=true;
+
+  try{
+    const{data:bytes}=await requestGitHub(target,'arraybuffer');
+    if(!(bytes instanceof ArrayBuffer))throw new Error('不正なバイナリ');
+
+    const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    const data=JSON.parse(await new Response(stream).text());
+
+    if(data.format!=='typingtube-rankings'||data.version!==1||!Array.isArray(data.rows)){
+      throw new Error('対応していないデータ形式です');
+    }
+
+    if(generation!==loadGeneration)return;
+
+    const nextRows=data.rows.filter(row=>
+      Array.isArray(row)&&
+      typeof row[0]==='string'&&
+      Number.isSafeInteger(row[1])&&
+      row[1]>0
+    );
+
+    rows=nextRows;
+    loadedURL=target;
+
+    const file=catalog.find(entry=>entry.url===target);
+    const match=parseRawURL(target).path.split('/').pop().match(FILE_PATTERN);
+
+    loadedLabel=file?
+      versionText(file):
+      match?
+        `v${Number(match[1])}`+(target===DEFAULT_DATA_URL?' ／ 2026y/9m/25d 収集':''):
+        '個別データ';
+
+    choice={mode,url:target};
+    urlInput.value=target;
+
+    await safeSave(STORAGE_KEY,target);
+    await safeSave(CHOICE_KEY,choice);
+
+    if(generation!==loadGeneration)return;
+
+    renderCatalog();
+    search();
+  }catch(error){
+    if(generation!==loadGeneration)return;
+
+    status.textContent=`読込失敗：${error.message}`+
+      (rows.length?`（${loadedLabel}は引き続き検索できます）`:'');
+
+    renderCatalog();
+    showDrop();
+  }finally{
+    if(generation===loadGeneration)load.disabled=false;
+  }
+}
+
+function search() {
+  results.replaceChildren();
+  const terms=normalize(query.value).trim().split(/\s+/).filter(Boolean);
+
+  if(!terms.length){
+    if(loadedURL){
+      status.textContent=`${loadedLabel}：${rows.length.toLocaleString()}件。曲名を入力してください。`;
+    }
+    return;
+  }
+
+  showDrop();
+
+  if(!loadedURL){
+    status.textContent='ランキングを読み込んでから検索できます。⚙で版を選んでください。';
+    return;
+  }
+
+  let total=0;
+
+  for(const[title,id,rank,level]of rows){
+    if(!terms.every(term=>normalize(title).includes(term)))continue;
+    total++;
+    if(total>MAX_RESULTS)continue;
+
+    const item=make('li','item');
+    const info=make('div','meta',
+      `譜面ID: ${id}`+
+      (Number.isInteger(rank)?` ／ 順位: ${rank}`:'')+
+      (level?` ／ 難易度: ${level}`:'')
+    );
+
+    const actions=make('div','actions');
+    const link=make('a','','譜面を開く');
+    link.href=`https://typing-tube.net/movie/show/${id}`;
+    link.target='_blank';
+    link.rel='noopener noreferrer';
+
+    const copy=make('button','','IDをコピー');
+    copy.type='button';
+    copy.addEventListener('click',async()=>{
+      try{
+        await navigator.clipboard.writeText(String(id));
+        copy.textContent='コピーしました';
+      }catch(_){
+        copy.textContent='コピーできませんでした';
+      }
+    });
+
+    actions.append(link,copy);
+    item.append(make('div','title',title),info,actions);
+    results.append(item);
+  }
+
+  status.textContent=`${loadedLabel}：${total}件が一致`+
+    (total>MAX_RESULTS?`（先頭${MAX_RESULTS}件を表示）`:'');
+}
+
+query.addEventListener('focus',()=>{
+  showDrop();
+  if(query.value.trim())search();
+});
+
+query.addEventListener('input',search);
+
+query.addEventListener('keydown',event=>{
+  if(['Enter','Escape'].includes(event.key)){
+    event.preventDefault();
+    event.stopPropagation();
+    if(event.key==='Escape')hideDrop();
+    else search();
+  }
+});
+
+gear.addEventListener('click',toggleSettings);
+close.addEventListener('click',hideDrop);
+
+load.addEventListener('click',()=>{
+  void loadData(urlInput.value.trim(),'custom');
+});
+
+urlInput.addEventListener('keydown',event=>{
+  if(event.key==='Enter'){
+    event.preventDefault();
+    void loadData(urlInput.value.trim(),'custom');
+  }
+});
+
+versionSelect.addEventListener('change',async()=>{
+  const value=versionSelect.value;
+
+  if(value!=='latest'){
+    await loadData(value,'file');
+    return;
+  }
+
+  try{
+    await refreshCatalog();
+    if(catalog[0])await loadData(catalog[0].url,'latest');
+  }catch(error){
+    showCatalogError(error);
+    renderCatalog();
+  }
+});
+
+refresh.addEventListener('click',async()=>{
+  try{
+    await refreshCatalog(true);
+    if(choice.mode==='latest'&&catalog[0]?.url!==loadedURL){
+      await loadData(catalog[0].url,'latest');
+    }
+    await hydrateDates();
+  }catch(error){
+    showCatalogError(error);
+  }
+});
+
+document.addEventListener('pointerdown',event=>{
+  if(open&&!host.contains(event.target))hideDrop();
+});
+
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&open)hideDrop();
+});
+
+window.addEventListener('resize',schedulePosition);
+window.addEventListener('pageshow',schedulePosition);
+window.addEventListener('scroll',e=>{
+  if(e.target===document || e.target?.contains?.(anchor))schedulePosition();
+},true);
+for(const event of ['turbo:load','turbo:render','turbo:frame-load']){
+  document.addEventListener(event,schedulePosition);
+}
+document.addEventListener('turbo:before-cache',hideDrop);
+document.addEventListener('transitionend',e=>{
+  if(e.target.matches?.('.topbar,.sidebar,.topbar-search,.main'))schedulePosition();
+});
+const observer=new MutationObserver(records=>{
+  if(!host.isConnected || (anchor && !anchor.isConnected))return schedulePosition();
+  for(const r of records){
+    if(r.type==='attributes'){
+      if(r.target===document.body || r.target===document.documentElement || r.target===anchor || r.target.closest?.('.topbar'))return schedulePosition();
+    }else if([...r.addedNodes].some(n=>n.nodeType===1 && (n.matches(searchAnchor)||n.querySelector(searchAnchor))))return schedulePosition();
+  }
+});
+observer.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['class','hidden','id']});
+
+renderCatalog();
+position();
+
+void(async()=>{
+  if(choice.mode!=='latest'){
+    await loadData(choice.url,choice.mode);
+    return;
+  }
+
+  const generation=loadGeneration;
+
+  try{
+    await refreshCatalog();
+    if(generation===loadGeneration){
+      await loadData(catalog[0].url,'latest');
+    }
+  }catch(error){
+    showCatalogError(error);
+    if(generation===loadGeneration){
+      await loadData(choice.url||DEFAULT_DATA_URL,'latest');
+    }
+  }
+})();
+})();
+});
+
 ((start) => {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
   else start();
@@ -620,7 +1474,7 @@
 (() => {
   'use strict';
   if (window.top !== window || document.documentElement.hasAttribute('data-tt-extended-playlist')) return;
-  document.documentElement.setAttribute('data-tt-extended-playlist', '8.2.1');
+  document.documentElement.setAttribute('data-tt-extended-playlist', '8.2.2');
 
   const KEY = 'tt-extended-playlist-v1';
   const HISTORY_KEY = 'tt-extended-playlist-proposal-history-v1';
@@ -683,6 +1537,19 @@
     .tt-pl-modal .room-search-tabs { flex-wrap: wrap; min-width: 0; }
     .tt-pl-modal .room-search-tabs > .room-search-tab { flex: 1 1 0; min-width: 0; white-space: normal; padding-inline: clamp(.25rem, 1vw, .8rem); }
     .tt-pl-standard[data-tt-pl-show-saved] :is([data-play-later-target~="list"], [data-play-later-target~="emptyMsg"], [data-play-later-target~="sortBtn"], [data-play-later-target~="count"], [data-action~="click->play-later#clearAll"], [data-action~="play-later#clearAll"]) { display: none !important; }
+    dialog.tt-pl-editor { box-sizing:border-box;width:min(1200px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 24px);margin:auto;padding:0;overflow:hidden;background:var(--card-bg,Canvas);color:var(--text-primary,CanvasText);border:1px solid var(--border-color,#8886);border-radius:.85rem;box-shadow:0 1rem 4rem #0006; }
+    dialog.tt-pl-editor[open] { display:flex;flex-direction:column; }
+    dialog.tt-pl-editor::backdrop { background:#0009; }
+    html:has(dialog.tt-pl-editor[open]) { overflow:hidden; }
+    .tt-pl-editor-head { display:flex;flex:none;align-items:center;justify-content:space-between;gap:1rem;padding:.65rem 1rem;border-bottom:1px solid var(--border-color,#8886); }
+    .tt-pl-editor-close { color:inherit;font:inherit;font-size:1.5rem;border:0;background:transparent;cursor:pointer;line-height:1;width:2rem;height:2rem;border-radius:.4rem; }
+    .tt-pl-editor-close:hover { background:var(--hover-bg,#8883); }
+    .tt-pl-editor-body { padding:1rem;min-height:0;overflow:auto;overscroll-behavior:contain; }
+    .tt-pl-editor .tt-pl-list { max-height:58dvh; }
+    .tt-pl-editor input.form-input { background:var(--bg-secondary,Canvas);color:inherit;border:1px solid var(--tt-pl-line);border-radius:.4rem;padding:.45rem .6rem;font:inherit; }
+    .tt-pl-editor .room-search-result-title { font-weight:600; }
+    .tt-pl-editor .room-search-result-meta { color:var(--text-muted,inherit);font-size:.85em; }
+    .tt-pl-editor .room-search-result-row { border-bottom:1px solid var(--tt-pl-line); }
     .tt-pl-nav { display: flex; flex-wrap: wrap; gap: .4rem; padding: .45rem .65rem; }
     .tt-pl-tab[aria-pressed="true"], .tt-pl-nav .tt-pl-btn[aria-pressed="true"] { font-weight: 700; }
     .tt-pl-panel { --tt-pl-line: color-mix(in srgb, currentColor 22%, transparent); --tt-pl-fill: color-mix(in srgb, currentColor 7%, transparent); display: grid; grid-template-columns: minmax(0, 1fr); gap: .65rem; min-width: 0; }
@@ -1052,7 +1919,7 @@
     if (ctx.folder === id) return;
     ctx.folder = id;
     ctx.randomChoice = null;
-    ctx.randomVisible = id === ROOT && savedRandomVisibility();
+    ctx.randomVisible = ctx.kind !== 'editor' && id === ROOT && savedRandomVisibility();
   }
 
   function openFolder(ctx, id) {
@@ -1697,9 +2564,9 @@
         ctx.panel.append(popup);
         try { popup.showPopover(); } catch {
           popup.removeAttribute('popover');
-          document.body.append(popup);
+          (ctx.kind==='editor'?ctx.host:document.body).append(popup);
         }
-      } else document.body.append(popup);
+      } else (ctx.kind==='editor'?ctx.host:document.body).append(popup);
       positionPicker();
       if (activePicker?.popup === popup) popup.focus({ preventScroll: true });
     });
@@ -1975,6 +2842,7 @@
     number.min = '1';
     number.step = '1';
     number.value = String(saved.count);
+    number.setAttribute('data-tt-random-count','');
     number.setAttribute('aria-label', 'ランダム選曲数');
     label.append(el('span', '', '曲数'), number);
     const settings = el('label', 'tt-pl-random-count');
@@ -2128,7 +2996,7 @@
         ctx.moveFolder = folder.parent;
         selectView(ctx, 'move');
       }), button('フォルダを削除', act(ctx, () => deleteFolder(ctx, folder))));
-    const toggle = button(ctx.randomVisible ? '選曲ツールを　開く' : '選曲ツールを閉じる', act(ctx, () => {
+    const toggle = button(!ctx.randomVisible ? '選曲ツールを　開く' : '選曲ツールを閉じる', act(ctx, () => {
       const show = !ctx.randomVisible;
       GM_setValue(RANDOM_VISIBLE_KEY, show);
       ctx.randomVisible = show;
@@ -2138,7 +3006,7 @@
       if (show) focusPlaylistInput(ctx);
     }), 'tt-pl-btn tt-pl-random-toggle');
     toggle.setAttribute('aria-expanded', String(ctx.randomVisible));
-    controls.append(toggle);
+    if(ctx.kind!=='editor')controls.append(toggle);
     ctx.content.append(controls);
     const childFolders = children(db, ctx.folder);
     const random = ctx.randomVisible ? renderRandom(ctx, db, childFolders) : null;
@@ -2211,7 +3079,7 @@
   function focusPlaylistInput(ctx) {
     if (!ctx.panel.isConnected || ctx.panel.hidden || ctx.host.hidden || ctx.host.classList.contains('is-hidden')) return false;
     const input = ctx.view === 'search' ? ctx.searchUI?.input : ctx.view === 'browse' ?
-      ctx.content.querySelector('input[aria-label="選曲する曲数"]') : null;
+      ctx.content.querySelector('.tt-pl-random-panel input[data-tt-random-count]') : null;
     if (!input || input.disabled || !input.getClientRects().length) return false;
     input.focus();
     if (ctx.view === 'browse') input.select?.();
@@ -2500,13 +3368,94 @@
     redraw(ctx);
   }
 
+  const creationMenu = '.sn [data-section="creation"], .sidebar [data-section="creation"], [data-controller~="sidebar"] [data-section="creation"]';
+  let editor = null;
+  function closeEditor(restore = true) {
+    if (!editor) return;
+    const ctx = editor;
+    editor = null;
+    remove(ctx);
+    if (restore && ctx.anchor.isConnected) ctx.anchor.focus({ preventScroll:true });
+  }
+
+  function openEditor(link) {
+    if (editor) return;
+    const dialog = el('dialog', 'tt-pl-editor');
+    dialog.id = 'tt-pl-editor';
+    dialog.setAttribute('data-turbo-temporary', '');
+    dialog.setAttribute('aria-labelledby', 'tt-pl-editor-title');
+    const title = el('strong', '', '拡張プレイリストを編集');
+    title.id = 'tt-pl-editor-title';
+    const close = button('×', () => closeEditor(), 'tt-pl-editor-close');
+    close.setAttribute('aria-label', '閉じる');
+    const header = el('header', 'tt-pl-editor-head');
+    header.append(title, close);
+    const body = el('div','tt-pl-editor-body');
+    const ctx = panelContext('editor', dialog, dialog);
+    editor = ctx;
+    ctx.anchor = ctx.tab = link;
+    ctx.randomVisible = false;
+    ctx.disconnect = () => {
+      if (editor === ctx) editor = null;
+      link.setAttribute('aria-expanded', 'false');
+      if (dialog.open) dialog.close();
+      dialog.remove();
+    };
+    dialog.addEventListener('cancel', event => {
+      event.preventDefault();
+      if (activePicker?.ctx === ctx) closePicker(ctx, true);
+      else closeEditor();
+    });
+    dialog.addEventListener('close', () => { if (editor === ctx) closeEditor(); });
+    for (const event of ['keydown','keyup']) dialog.addEventListener(event, e => e.stopPropagation());
+    body.append(ctx.panel);
+    dialog.append(header, body);
+    document.body.append(dialog);
+    dialog.showModal();
+    link.setAttribute('aria-expanded','true');
+    showPanel(ctx, true);
+    link.removeAttribute('aria-pressed');
+  }
+
+  function mountEditorLink(section) {
+    let link = section.querySelector('.tt-pl-editor-link');
+    if (!link) {
+      link = el('a','tt-pl-editor-link');
+      link.href = '#tt-pl-editor';
+      link.setAttribute('role','button');
+      link.setAttribute('aria-haspopup','dialog');
+      link.setAttribute('aria-expanded','false');
+      link.setAttribute('data-turbo','false');
+      link.setAttribute('data-turbo-temporary','');
+      const icon = el('i','bi bi-music-note-list');
+      icon.setAttribute('aria-hidden','true');
+      link.append(icon, el('span','','拡張プレイリストを編集'));
+    }
+    if (section.firstElementChild !== link) section.prepend(link);
+  }
+  document.addEventListener('click', e => {
+    const link = e.target.closest?.('.tt-pl-editor-link');
+    if (!link) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openEditor(link);
+  }, true);
+  document.addEventListener('keydown', e => {
+    if (e.key !== ' ' || !e.target.matches?.('.tt-pl-editor-link')) return;
+    e.preventDefault();
+    openEditor(e.target);
+  }, true);
+  document.addEventListener('turbo:before-render', () => closeEditor(false));
+  window.addEventListener('pagehide', () => closeEditor(false));
+
+
   function remove(ctx) {
     closePicker(ctx);
     stopRandomBatch(ctx);
     stopSearch(ctx);
     ctx.disconnect?.();
     ctx.nav?.remove();
-    ctx.tab.remove();
+    if (ctx.kind !== 'editor') ctx.tab.remove();
     ctx.panel.remove();
     mounted.delete(ctx.key);
   }
@@ -2526,6 +3475,7 @@
     for (const [root, layout] of roomLayouts) {
       if (!root.isConnected || !roomIdFor(root)) removeRoomLayout(root, layout);
     }
+    document.querySelectorAll(creationMenu).forEach(mountEditorLink);
     document.querySelectorAll(ROOM_CONTENT).forEach(mountRoomLayout);
     document.querySelectorAll(ROOM_TABS).forEach(mountRoom);
     document.querySelectorAll(LATER_PANEL).forEach(mountStandard);
@@ -2538,7 +3488,7 @@
     requestAnimationFrame(() => { mounting = false; mount(); });
   }
 
-  const mountNodes = [ROOM_CONTENT, ROOM_CONTROLLER, ROOM_TABS, MODAL, '.room-search-tab', '[data-tt-pl-room-panel]',
+  const mountNodes = [creationMenu, '.tt-pl-editor-link', ROOM_CONTENT, ROOM_CONTROLLER, ROOM_TABS, MODAL, '.room-search-tab', '[data-tt-pl-room-panel]',
     LATER_PANEL, LATER_LIST, DETAIL_ADD, DETAIL_CTA, 'h1', '.tt-pl-nav', '.tt-pl-tab', '.tt-pl-detail'].join(', ');
   function touchesMount(element) {
     return element instanceof Element && (element.matches(mountNodes) || !!element.querySelector(mountNodes));
@@ -2551,7 +3501,7 @@
   }).observe(document.documentElement, {
     childList: true, subtree: true, attributes: true,
     attributeFilter: ['data-battle-room-target', 'data-play-later-target', 'data-movie-detail-target',
-      'data-play-later-movie-id-param', 'data-battle-room-room-id-value', 'data-action']
+      'data-play-later-movie-id-param', 'data-battle-room-room-id-value', 'data-action', 'data-section']
   });
   document.addEventListener('click', event => {
     if (activePicker && !activePicker.trigger.contains(event.target) && !activePicker.popup.contains(event.target)) closePicker();
@@ -4675,826 +5625,6 @@ GM_addStyle(`
 `);
 
 (() => {
-'use strict';
-
-if(window.top!==window||document.getElementById('tt-cloud-id-search-v006'))return;
-
-const DEFAULT_DATA_URL='https://raw.githubusercontent.com/takesann55/typingtube-ranking-data/main/typingtube_rankings_v001.bin';
-const STORAGE_KEY='tt-cloud-rank-data-url-v006';
-const CHOICE_KEY='tt-cloud-rank-choice-v080';
-const CATALOG_KEY='tt-cloud-rank-catalog-v080';
-const DATE_KEY='tt-cloud-rank-dates-v080';
-const CACHE_TTL=60*60*1000;
-const MAX_RESULTS=100;
-const FILE_PATTERN=/^typingtube_rankings_v(\d+)\.bin$/;
-
-let rows=[],anchor=null,open=false,settingsOpen=false;
-let catalog=[],catalogIdentity='',catalogPromise=null,catalogGeneration=0;
-let loadGeneration=0,loadedLabel='',loadedURL='',datesPromise=null;
-let apiBlockedUntil=0;
-
-const oldURL=GM_getValue(STORAGE_KEY,DEFAULT_DATA_URL);
-let choice=GM_getValue(CHOICE_KEY,null);
-
-if(!choice||!['latest','file','custom'].includes(choice.mode)||typeof choice.url!=='string'){
-  choice={mode:oldURL===DEFAULT_DATA_URL?'latest':'custom',url:oldURL||DEFAULT_DATA_URL};
-}
-
-let dateCache=GM_getValue(DATE_KEY,{});
-if(!dateCache||typeof dateCache!=='object'||Array.isArray(dateCache))dateCache={};
-
-const normalize=value=>String(value).normalize('NFKC').toLocaleLowerCase('ja-JP');
-
-const make=(tag,className,label)=>{
-  const element=document.createElement(tag);
-  if(className)element.className=className;
-  if(label!==undefined)element.textContent=label;
-  return element;
-};
-
-const safeSave=async(key,value)=>{
-  try{
-    await GM_setValue(key,value);
-  }catch(error){
-    console.warn('TypingTube設定の保存に失敗しました。',error);
-  }
-};
-
-function parseRawURL(value) {
-  const url=new URL(value);
-  if(url.protocol!=='https:'||url.hostname!=='raw.githubusercontent.com'){
-    throw new Error('GitHubのRaw URLを指定してください');
-  }
-  const parts=url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
-  if(parts.length<4||parts.some(part=>part==='.'||part==='..')){
-    throw new Error('ファイルのURLが不正です');
-  }
-  const[owner,repo,ref,...rest]=parts;
-  const path=rest.join('/');
-  const slash=path.lastIndexOf('/');
-  return{
-    owner,repo,ref,path,
-    dir:slash<0?'':path.slice(0,slash),
-    identity:`${owner}/${repo}/${ref}/${slash<0?'':path.slice(0,slash)}`
-  };
-}
-
-function rawFileURL(source,path) {
-  return`https://raw.githubusercontent.com/${encodeURIComponent(source.owner)}/${encodeURIComponent(source.repo)}/${encodeURIComponent(source.ref)}/${path.split('/').map(encodeURIComponent).join('/')}`;
-}
-
-function apiBase(source) {
-  return`https://api.github.com/repos/${encodeURIComponent(source.owner)}/${encodeURIComponent(source.repo)}`;
-}
-
-function dateText(value) {
-  const date=new Date(value);
-  return value&&Number.isFinite(date.getTime())?
-    new Intl.DateTimeFormat('ja-JP',{
-      timeZone:'Asia/Tokyo',
-      year:'numeric',
-      month:'2-digit',
-      day:'2-digit',
-      hour:'2-digit',
-      minute:'2-digit',
-      hour12:false
-    }).format(date)+'JST':
-    '取得できませんでした';
-}
-
-function captureText(file) {
-  return file.url===DEFAULT_DATA_URL?'収集日:2026y/9m/25d':'収集日:未登録';
-}
-
-function versionText(file) {
-  return`v${file.version} ／ ${captureText(file).replace('収集日：','')}`;
-}
-
-const host=make('div');
-host.id='tt-cloud-id-search-v006';
-const root=host.attachShadow({mode:'open'});
-const css=make('style');
-
-css.textContent=`
-    :host { all: initial; } * { box-sizing: border-box; }
-    button, input, select { font: inherit; }
-    .search-row { display: flex; gap: 5px; align-items: center; height: 100%; font: 14px sans-serif; }
-    .query { flex: 1; min-width: 0; width: 100%; height: 100%; padding: 0 10px;
-      border: 1px solid #aab6c1; border-radius: 6px; background: #fff; color: #17202a; }
-    .query:focus { outline: 2px solid #2680c2; }
-    button { border: 1px solid #aab6c1; border-radius: 6px; background: #fff; color: #17202a;
-      cursor: pointer; padding: 5px 8px; }
-    button:hover { background: #edf3fa; } button:disabled { opacity: .6; cursor: wait; }
-    .gear { height: 100%; flex: none; }
-    .drop { position: absolute; top: calc(100% + 6px); right: 0;
-      width: min(480px, calc(100vw - 24px)); max-height: min(650px, calc(100vh - 100px));
-      overflow: auto; background: #fff; color: #17202a; border: 1px solid #bbc8d3;
-      border-radius: 10px; box-shadow: 0 8px 28px #0005; padding: 12px; font: 14px/1.5 sans-serif; }
-    [hidden] { display: none !important; }
-    .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-    .head strong { font-size: 15px; } .head-actions { display: flex; align-items: center; gap: 8px; }
-    .status, .catalog-status { color: #425568; margin: 8px 0; overflow-wrap: anywhere; }
-    .settings { border: 1px solid #d9e2ea; border-radius: 7px; padding: 10px; margin: 8px 0; }
-    label { display: block; font-size: 12px; margin: 6px 0 4px; }
-    .settings-row { display: flex; gap: 6px; align-items: center; }
-    .version-select, .url { min-width: 0; flex: 1; width: 100%; padding: 6px;
-      border: 1px solid #aab6c1; border-radius: 5px; background: #fff; color: #17202a; }
-    .note { color: #586a7a; font-size: 12px; margin: 7px 0; }
-    .history { list-style: none; margin: 0 0 10px; padding: 0; max-height: 250px; overflow: auto; }
-    .history-item { border-top: 1px solid #dce5ee; padding: 9px 0; }
-    .history-item.is-selected { background: #edf5ff; }
-    .history-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .history-date, .history-file { font-size: 12px; color: #506273; overflow-wrap: anywhere; }
-    summary { cursor: pointer; font-size: 12px; }
-    .results { list-style: none; padding: 0; margin: 0; }
-    .item { border-top: 1px solid #e1e7ed; padding: 9px 0; overflow-wrap: anywhere; }
-    .title { font-weight: 600; } .meta { color: #425568; margin: 4px 0; }
-    .actions { display: flex; align-items: center; gap: 10px; }
-    a { color: #07569d; text-decoration: underline; }
-`;
-
-root.append(css);
-
-const searchRow=make('div','search-row');
-const query=make('input','query');
-query.type='search';
-query.placeholder='曲IDで検索';
-query.autocomplete='off';
-query.setAttribute('aria-label','曲名からIDを検索');
-
-const gear=make('button','gear','⚙');
-gear.type='button';
-gear.title='ランキングの版・更新履歴';
-
-searchRow.append(query,gear);
-
-const drop=make('div','drop');
-drop.hidden=true;
-
-const head=make('div','head');
-const repoLink=make('a','','GitHubの更新履歴');
-repoLink.href='https://github.com/takesann55/typingtube-ranking-data';
-repoLink.target='_blank';
-repoLink.rel='noopener noreferrer';
-
-const close=make('button','close','×');
-close.type='button';
-close.setAttribute('aria-label','閉じる');
-
-const headActions=make('div','head-actions');
-headActions.append(repoLink,close);
-head.append(make('strong','','月間ランキング 曲ID検索'),headActions);
-
-const status=make('div','status','ランキングを読み込み中…');
-status.setAttribute('aria-live','polite');
-
-const settings=make('section','settings');
-settings.hidden=true;
-
-const versionLabel=make('label','','検索するランキングの版');
-versionLabel.htmlFor='tt-ranking-version';
-
-const versionSelect=make('select','version-select');
-versionSelect.id='tt-ranking-version';
-const refresh=make('button','','履歴を再更新');
-refresh.type='button';
-
-const selectRow=make('div','settings-row');
-selectRow.append(versionSelect,refresh);
-
-const catalogStatus=make('div','catalog-status','確認中…');
-catalogStatus.setAttribute('aria-live','polite');
-
-const history=make('ol','history');
-const explanation=make('p','note','収集日 はランキングが記録された日です。GitHub追加・最終変更はコミット記録の日時で、収集日とは異なります。');
-const advanced=make('details');
-advanced.append(make('summary','','詳細設定：別のRaw URLを使う'));
-
-const urlInput=make('input','url');
-urlInput.type='url';
-urlInput.value=choice.url;
-urlInput.setAttribute('aria-label','ランキングデータのGitHub Raw URL');
-
-const load=make('button','load','読込');
-load.type='button';
-
-const advancedRow=make('div','settings-row');
-advancedRow.append(urlInput,load);
-advanced.append(advancedRow);
-
-settings.append(versionLabel,selectRow,catalogStatus,explanation,history,advanced);
-
-const results=make('ul','results');
-drop.append(head,status,settings,results);
-root.append(searchRow,drop);
-document.body.append(host);
-
-function showDrop() {
-  open=true;
-  drop.hidden=false;
-}
-
-function hideDrop() {
-  open=false;
-  drop.hidden=true;
-}
-
-function toggleSettings() {
-  settingsOpen=!settingsOpen;
-  settings.hidden=!settingsOpen;
-  showDrop();
-  if(settingsOpen){
-    versionSelect.focus();
-    void refreshCatalog().then(()=>hydrateDates()).catch(showCatalogError);
-  }
-}
-
-function position() {
-  const found=document.querySelector('#topbarSearchInput.topbar-search-input');
-
-  if(!found?.isConnected||!found.getClientRects().length){
-    anchor=null;
-    host.style.display='none';
-    hideDrop();
-    return;
-  }
-
-  anchor=found;
-  const rect=found.getBoundingClientRect();
-  const width=Math.min(265,window.innerWidth-rect.right-20);
-  host.style.position='fixed';
-  host.style.zIndex='2147483000';
-
-  const left=width>=160?rect.right+8:Math.max(8,rect.left);
-
-  host.style.left=`${Math.round(left)}px`;
-  host.style.top=`${Math.round(width>=160?rect.top:rect.bottom+5)}px`;
-  host.style.width=`${Math.round(width>=160?width:Math.max(120,Math.min(265,window.innerWidth-left-12)))}px`;
-  host.style.height=`${Math.max(30,Math.round(rect.height))}px`;
-  host.style.display='block';
-
-  drop.style.right='auto';
-  drop.style.left=`${Math.min(0,window.innerWidth-left-Math.min(480,window.innerWidth-24)-12)}px`;
-  drop.style.maxHeight=`${Math.max(100,window.innerHeight-parseFloat(host.style.top)-rect.height-18)}px`;
-}
-
-function requestGitHub(url,responseType='json') {
-  const parsed=new URL(url);
-
-  if(parsed.protocol!=='https:'||!['api.github.com','raw.githubusercontent.com'].includes(parsed.hostname)){
-    return Promise.reject(new Error('対応していないデータ取得先です'));
-  }
-
-  const isAPI=parsed.hostname==='api.github.com';
-
-  if(isAPI&&Date.now()<apiBlockedUntil){
-    return Promise.reject(new Error('GitHubの取得が制限されています。時間をおいて再度試行してください'));
-  }
-
-  return new Promise((resolve,reject)=>{
-    GM_xmlhttpRequest({
-      method:'GET',
-      url:parsed.href,
-      responseType,
-      timeout:30000,
-      anonymous:true,
-      nocache:true,
-      headers:isAPI?{
-        Accept:'application/vnd.github+json',
-        'X-GitHub-Api-Version':'2022-11-28'
-      }:{},
-
-      onload:response=>{
-        if(response.status!==200){
-          if(isAPI&&[403,429].includes(response.status)){
-            const reset=response.responseHeaders?.match(/^x-ratelimit-reset:\s*(\d+)/im)?.[1];
-            apiBlockedUntil=Math.max(
-              Date.now()+60*1000,
-              reset?Number(reset)*1000:Date.now()+15*60*1000
-            );
-          }
-
-          reject(new Error(
-            isAPI&&[403,429].includes(response.status)?
-              'GitHubの取得が制限されています。時間をおいて再度試行してください':
-              `HTTP ${response.status}`
-          ));
-          return;
-        }
-
-        try{
-          const data=responseType==='json'?
-            (
-              typeof response.response==='string'?
-                JSON.parse(response.response):
-                response.response??JSON.parse(response.responseText)
-            ):
-            response.response;
-
-          resolve({data,headers:response.responseHeaders||''});
-        }catch(_){
-          reject(new Error('データを読み取れませんでした'));
-        }
-      },
-
-      onerror:()=>reject(new Error('通信に失敗しました')),
-      ontimeout:()=>reject(new Error('失敗:Timeout'))
-    });
-  });
-}
-
-function catalogFromEntries(entries,source) {
-  if(!Array.isArray(entries))throw new Error('ランキング一覧の形式が不正です');
-
-  return entries
-    .filter(entry=>entry.type==='file'||entry.type==='blob')
-    .map(entry=>{
-      const path=entry.path;
-      if(typeof path!=='string')return null;
-
-      const slash=path.lastIndexOf('/');
-      if((slash<0?'':path.slice(0,slash))!==source.dir)return null;
-
-      const name=slash<0?path:path.slice(slash+1);
-      const match=name.match(FILE_PATTERN);
-      if(!match||!Number.isSafeInteger(Number(match[1])))return null;
-
-      return{
-        name,
-        path,
-        sha:entry.sha,
-        version:Number(match[1]),
-        url:rawFileURL(source,path)
-      };
-    })
-    .filter(Boolean)
-    .sort((a,b)=>b.version-a.version||a.name.localeCompare(b.name));
-}
-
-function renderCatalog() {
-  versionSelect.replaceChildren();
-
-  const latest=make('option','',catalog.length?
-    `最新版を自動選択（v${catalog[0].version}）`:
-    '最新版を自動選択'
-  );
-  latest.value='latest';
-  versionSelect.append(latest);
-
-  for(const file of catalog){
-    const date=dateCache[`${catalogIdentity}/${file.path}/${file.sha}`]?.added;
-    const option=make('option','',versionText(file)+(date?` ／ 公開 ${dateText(date).split(' ')[0]}`:''));
-    option.value=file.url;
-    versionSelect.append(option);
-  }
-
-  if(choice.mode!=='latest'&&!catalog.some(file=>file.url===choice.url)){
-    const option=make('option','',choice.mode==='custom'?
-      '個別のURLを使用中':
-      '保存済みの版(未取得)'
-    );
-    option.value=choice.url;
-    versionSelect.append(option);
-  }
-
-  versionSelect.value=choice.mode==='latest'?'latest':choice.url;
-  history.replaceChildren();
-
-  for(const file of catalog){
-    const item=make('li','history-item');
-    item.dataset.url=file.url;
-    item.classList.toggle('is-selected',loadedURL===file.url);
-
-    const heading=make('div','history-header');
-    const button=make('button','',loadedURL===file.url?'使用中':'この版を使う');
-    button.type='button';
-    button.addEventListener('click',()=>{void loadData(file.url,'file');});
-
-    heading.append(make('strong','',`バージョン ${file.version}`),button);
-
-    const dates=make('div','history-date');
-    dates.dataset.path=file.path;
-
-    item.append(
-      heading,
-      make('div','history-file',file.name),
-      make('div','history-date',captureText(file)),
-      dates
-    );
-
-    history.append(item);
-    renderFileDates(file);
-  }
-}
-
-function renderFileDates(file,error='') {
-  const target=Array.from(history.querySelectorAll('[data-path]'))
-    .find(element=>element.dataset.path===file.path);
-
-  if(!target)return;
-
-  const info=dateCache[`${catalogIdentity}/${file.path}/${file.sha}`];
-
-  target.textContent=info?
-    `GitHub追加：${dateText(info.added)} ／ 最終変更：${dateText(info.updated)}`:
-    error?`公開日時：${error}`:'公開日時を確認中…';
-}
-
-function showCatalogError(error) {
-  catalogStatus.textContent=`履歴の取得に失敗：${error.message}。読込済みのランキングは引き続き検索できます。`;
-}
-
-function refreshCatalog(force=false) {
-  if(catalogPromise)return catalogPromise;
-
-  const source=parseRawURL(urlInput.value.trim()||choice.url);
-  const generation=++catalogGeneration;
-
-  catalogPromise=(async()=>{
-    refresh.disabled=true;
-    catalogStatus.textContent='公開されているランキングの版を確認中…';
-
-    try{
-      const cached=GM_getValue(CATALOG_KEY,null);
-      let files;
-
-      if(
-        !force&&
-        cached?.identity===source.identity&&
-        Date.now()-cached.time<CACHE_TTL&&
-        Array.isArray(cached.files)
-      ){
-        files=cached.files;
-      }else{
-        const dir=source.dir.split('/').filter(Boolean).map(encodeURIComponent).join('/');
-        const result=await requestGitHub(
-          `${apiBase(source)}/contents/${dir}?ref=${encodeURIComponent(source.ref)}`
-        );
-
-        let entries=result.data;
-
-        if(Array.isArray(entries)&&entries.length>=1000){
-          const tree=await requestGitHub(
-            `${apiBase(source)}/git/trees/${encodeURIComponent(source.ref)}?recursive=1`
-          );
-          if(tree.data.truncated){
-            throw new Error('全版を確認できませんでした');
-          }
-          entries=tree.data.tree;
-        }
-
-        files=catalogFromEntries(entries,source);
-        if(!files.length){
-          throw new Error('ランキングの版が見つかりません');
-        }
-
-        await safeSave(CATALOG_KEY,{
-          identity:source.identity,
-          time:Date.now(),
-          files
-        });
-      }
-
-      if(generation!==catalogGeneration)return;
-
-      catalog=files;
-      catalogIdentity=source.identity;
-      catalogStatus.textContent=`利用できるランキング：${catalog.length}版（新しい版から表示）`;
-      renderCatalog();
-    }finally{
-      refresh.disabled=false;
-    }
-  })().finally(()=>{
-    catalogPromise=null;
-  });
-
-  return catalogPromise;
-}
-
-async function fileCommitDates(file,source) {
-  const base=`${apiBase(source)}/commits?sha=${encodeURIComponent(source.ref)}&path=${encodeURIComponent(file.path)}&per_page=1`;
-  const newest=await requestGitHub(base);
-
-  if(!Array.isArray(newest.data)||!newest.data.length){
-    throw new Error('コミット履歴なし');
-  }
-
-  const updated=newest.data[0].commit?.committer?.date||newest.data[0].commit?.author?.date;
-  let added=updated;
-
-  const link=newest.headers.match(/^link:\s*(.+)$/im)?.[1]||'';
-  const last=link.split(',')
-    .map(part=>part.match(/<([^>]+)>;\s*rel="last"/))
-    .find(Boolean)?.[1];
-
-  if(last){
-    const lastURL=new URL(last);
-    const expected=new URL(base);
-
-    if(lastURL.origin!==expected.origin||lastURL.pathname!==expected.pathname){
-      throw new Error('履歴リンクが不正です');
-    }
-
-    const oldest=await requestGitHub(lastURL.href);
-    added=oldest.data?.[0]?.commit?.committer?.date||oldest.data?.[0]?.commit?.author?.date;
-  }
-
-  if(!added||!updated)throw new Error('日時が登録されていません');
-  return{added,updated};
-}
-
-function hydrateDates() {
-  if(datesPromise)return datesPromise;
-
-  const identity=catalogIdentity;
-  const files=[...catalog];
-  const source=parseRawURL(urlInput.value.trim()||choice.url);
-
-  datesPromise=(async()=>{
-    for(const file of files){
-      if(catalogIdentity!==identity)break;
-
-      const key=`${identity}/${file.path}/${file.sha}`;
-
-      if(dateCache[key]){
-        renderFileDates(file);
-        continue;
-      }
-
-      try{
-        dateCache[key]=await fileCommitDates(file,source);
-        await safeSave(DATE_KEY,dateCache);
-        renderFileDates(file);
-      }catch(error){
-        renderFileDates(file,error.message);
-
-        if(Date.now()<apiBlockedUntil){
-          for(const remaining of files){
-            if(!dateCache[`${identity}/${remaining.path}/${remaining.sha}`]){
-              renderFileDates(remaining,'GitHubの取得制限中。後で「履歴を更新」を押してください。');
-            }
-          }
-          break;
-        }
-      }
-
-      await new Promise(resolve=>window.setTimeout(resolve,300));
-    }
-
-    if(catalogIdentity===identity)renderCatalogOptions();
-  })().finally(()=>{
-    datesPromise=null;
-  });
-
-  return datesPromise;
-}
-
-function renderCatalogOptions() {
-  for(const option of versionSelect.options){
-    const file=catalog.find(entry=>entry.url===option.value);
-    if(!file)continue;
-
-    const date=dateCache[`${catalogIdentity}/${file.path}/${file.sha}`]?.added;
-    option.textContent=versionText(file)+(date?` ／ 公開 ${dateText(date).split(' ')[0]}`:'');
-  }
-}
-
-async function loadData(url,mode=choice.mode) {
-  const generation=++loadGeneration;
-  const target=url||urlInput.value.trim();
-
-  try{
-    parseRawURL(target);
-  }catch(error){
-    status.textContent=error.message;
-    showDrop();
-    return;
-  }
-
-  status.textContent='ランキングを読み込み中…';
-  load.disabled=true;
-
-  try{
-    const{data:bytes}=await requestGitHub(target,'arraybuffer');
-    if(!(bytes instanceof ArrayBuffer))throw new Error('不正なバイナリ');
-
-    const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-    const data=JSON.parse(await new Response(stream).text());
-
-    if(data.format!=='typingtube-rankings'||data.version!==1||!Array.isArray(data.rows)){
-      throw new Error('対応していないデータ形式です');
-    }
-
-    if(generation!==loadGeneration)return;
-
-    const nextRows=data.rows.filter(row=>
-      Array.isArray(row)&&
-      typeof row[0]==='string'&&
-      Number.isSafeInteger(row[1])&&
-      row[1]>0
-    );
-
-    rows=nextRows;
-    loadedURL=target;
-
-    const file=catalog.find(entry=>entry.url===target);
-    const match=parseRawURL(target).path.split('/').pop().match(FILE_PATTERN);
-
-    loadedLabel=file?
-      versionText(file):
-      match?
-        `v${Number(match[1])}`+(target===DEFAULT_DATA_URL?' ／ 2026y/9m/25d 収集':''):
-        '個別データ';
-
-    choice={mode,url:target};
-    urlInput.value=target;
-
-    await safeSave(STORAGE_KEY,target);
-    await safeSave(CHOICE_KEY,choice);
-
-    if(generation!==loadGeneration)return;
-
-    renderCatalog();
-    search();
-  }catch(error){
-    if(generation!==loadGeneration)return;
-
-    status.textContent=`読込失敗：${error.message}`+
-      (rows.length?`（${loadedLabel}は引き続き検索できます）`:'');
-
-    renderCatalog();
-    showDrop();
-  }finally{
-    if(generation===loadGeneration)load.disabled=false;
-  }
-}
-
-function search() {
-  results.replaceChildren();
-  const terms=normalize(query.value).trim().split(/\s+/).filter(Boolean);
-
-  if(!terms.length){
-    if(loadedURL){
-      status.textContent=`${loadedLabel}：${rows.length.toLocaleString()}件。曲名を入力してください。`;
-    }
-    return;
-  }
-
-  showDrop();
-
-  if(!loadedURL){
-    status.textContent='ランキングを読み込んでから検索できます。⚙で版を選んでください。';
-    return;
-  }
-
-  let total=0;
-
-  for(const[title,id,rank,level]of rows){
-    if(!terms.every(term=>normalize(title).includes(term)))continue;
-    total++;
-    if(total>MAX_RESULTS)continue;
-
-    const item=make('li','item');
-    const info=make('div','meta',
-      `譜面ID: ${id}`+
-      (Number.isInteger(rank)?` ／ 順位: ${rank}`:'')+
-      (level?` ／ 難易度: ${level}`:'')
-    );
-
-    const actions=make('div','actions');
-    const link=make('a','','譜面を開く');
-    link.href=`https://typing-tube.net/movie/show/${id}`;
-    link.target='_blank';
-    link.rel='noopener noreferrer';
-
-    const copy=make('button','','IDをコピー');
-    copy.type='button';
-    copy.addEventListener('click',async()=>{
-      try{
-        await navigator.clipboard.writeText(String(id));
-        copy.textContent='コピーしました';
-      }catch(_){
-        copy.textContent='コピーできませんでした';
-      }
-    });
-
-    actions.append(link,copy);
-    item.append(make('div','title',title),info,actions);
-    results.append(item);
-  }
-
-  status.textContent=`${loadedLabel}：${total}件が一致`+
-    (total>MAX_RESULTS?`（先頭${MAX_RESULTS}件を表示）`:'');
-}
-
-query.addEventListener('focus',()=>{
-  showDrop();
-  if(query.value.trim())search();
-});
-
-query.addEventListener('input',search);
-
-query.addEventListener('keydown',event=>{
-  if(['Enter','Escape'].includes(event.key)){
-    event.preventDefault();
-    event.stopPropagation();
-    if(event.key==='Escape')hideDrop();
-    else search();
-  }
-});
-
-gear.addEventListener('click',toggleSettings);
-close.addEventListener('click',hideDrop);
-
-load.addEventListener('click',()=>{
-  void loadData(urlInput.value.trim(),'custom');
-});
-
-urlInput.addEventListener('keydown',event=>{
-  if(event.key==='Enter'){
-    event.preventDefault();
-    void loadData(urlInput.value.trim(),'custom');
-  }
-});
-
-versionSelect.addEventListener('change',async()=>{
-  const value=versionSelect.value;
-
-  if(value!=='latest'){
-    await loadData(value,'file');
-    return;
-  }
-
-  try{
-    await refreshCatalog();
-    if(catalog[0])await loadData(catalog[0].url,'latest');
-  }catch(error){
-    showCatalogError(error);
-    renderCatalog();
-  }
-});
-
-refresh.addEventListener('click',async()=>{
-  try{
-    await refreshCatalog(true);
-    if(choice.mode==='latest'&&catalog[0]?.url!==loadedURL){
-      await loadData(catalog[0].url,'latest');
-    }
-    await hydrateDates();
-  }catch(error){
-    showCatalogError(error);
-  }
-});
-
-document.addEventListener('pointerdown',event=>{
-  if(open&&!host.contains(event.target))hideDrop();
-});
-
-document.addEventListener('keydown',event=>{
-  if(event.key==='Escape'&&open)hideDrop();
-});
-
-window.addEventListener('resize',position);
-window.addEventListener('scroll',position,true);
-document.addEventListener('turbo:load',position);
-
-const observer=new MutationObserver(()=>{
-  if(!anchor?.isConnected||document.querySelector('#topbarSearchInput.topbar-search-input')!==anchor){
-    position();
-  }
-});
-
-observer.observe(document.documentElement,{
-  childList:true,
-  subtree:true
-});
-
-renderCatalog();
-position();
-
-void(async()=>{
-  if(choice.mode!=='latest'){
-    await loadData(choice.url,choice.mode);
-    return;
-  }
-
-  const generation=loadGeneration;
-
-  try{
-    await refreshCatalog();
-    if(generation===loadGeneration){
-      await loadData(catalog[0].url,'latest');
-    }
-  }catch(error){
-    showCatalogError(error);
-    if(generation===loadGeneration){
-      await loadData(choice.url||DEFAULT_DATA_URL,'latest');
-    }
-  }
-})();
-})();
-
-(() => {
   'use strict';
   const INSTALLED = 'data-tt-bp-installed';
   if (window.top !== window || document.documentElement.hasAttribute(INSTALLED)) return;
@@ -6849,4 +6979,474 @@ void(async()=>{
   document.addEventListener('turbo:before-cache',stop);
   window.addEventListener('pageshow',start);
   window.addEventListener('pagehide',stop);
+})();
+
+(() => {
+  'use strict';
+  if(window.top!==window || document.__ttLineTools)return;
+  document.__ttLineTools=true;
+  GM_addStyle(`
+    [data-tt-play-pass] { overflow:visible !important; }
+    [data-controller~="battle-play"] :is(.battle-typing-area,[data-battle-play-target~="typingArea"]) {
+      width:var(--tt-play-w,100%) !important; max-width:none !important; min-width:0 !important;
+      margin-left:var(--tt-play-l,0px) !important; margin-right:var(--tt-play-r,0px) !important;
+      box-sizing:border-box !important; overflow-anchor:none;
+    }
+    [data-controller~="battle-play"] :is(.battle-typing-ui,[data-battle-play-target~="typingUi"],.progress-bars,.progress-bar-wrap,.tt-battle-ghost,.typing-next-lyric-wrap) {
+      box-sizing:border-box; min-width:0 !important; max-width:none !important; width:100% !important;
+    }
+    [data-controller~="battle-play"] :is(.typing-main,.typing-sub,.tt-ghost-line,.tt-bp-kana-line,.typing-lyric,.typing-next-lyric,.typing-next-lyric-wrap,.tt-battle-ghost>div) {
+      box-sizing:border-box; min-width:0; max-width:100%; white-space:nowrap !important; word-break:normal !important;
+      overflow-wrap:normal !important; overflow:hidden !important; text-overflow:clip !important;
+    }
+    [data-controller~="battle-play"] :is(.typing-main,.typing-sub,.tt-ghost-line,.tt-bp-kana-line) {
+      position:relative; width:100% !important; max-width:none !important; scroll-behavior:auto !important;
+    }
+    [data-controller~="battle-play"] :is(.typing-main,.typing-sub,.tt-ghost-line,.tt-bp-kana-line) > span { white-space:pre !important; }
+    [data-controller~="battle-play"] :is(.typing-lyric,.typing-next-lyric) span { white-space:nowrap !important; }
+    [data-controller~="battle-play"] .typing-lyric { line-height:1.85;min-height:1.85em; }
+    [data-controller~="battle-play"] .typing-next-lyric { flex:1 1 auto; }
+    [data-controller~="battle-play"] .typing-next-line-speed { flex-shrink:0;white-space:nowrap; }
+    [data-controller~="battle-play"] .tt-battle-ghost { padding-inline:0;border-inline:0; }
+    [data-controller~="battle-play"] .tt-battle-ghost > :not(.tt-ghost-line) { padding-inline:.6rem; }
+    .tt-line-cues { display:grid; gap:.6rem; padding:.75rem 0 .25rem; }
+    .tt-line-cues small { color:var(--text-muted,inherit);line-height:1.55; }
+    .tt-line-cue { display:flex; align-items:center; flex-wrap:wrap; gap:.45rem; font-size:.875rem; }
+    .tt-line-cue label { display:flex;align-items:center;gap:.45rem;cursor:pointer;margin-right:auto; }
+    .tt-line-cue input { accent-color:var(--accent,#ed7925);margin:0; }
+    .tt-line-cue [type=range] { width:clamp(5rem,15vw,9rem); }
+    .tt-line-cue [type=checkbox] { width:17px;height:17px; }
+    .tt-line-cue output { min-width:4ch;text-align:right;font-variant-numeric:tabular-nums; }
+    .tt-line-cue button { padding:.25rem .6rem;background:transparent;color:inherit;border:1px solid var(--border-color,#8887);border-radius:.4rem;cursor:pointer;font:inherit; }
+    .tt-line-cue button:hover { background:var(--hover-bg,#8883); }
+    [data-tt-replay-lyric] :is(.typing-lyric,[data-typing-replay-target~="currentLyric"],[data-typing--replay-target~="currentLyric"],[data-typing--game-target~="currentLyric"],[data-typing-game-target~="currentLyric"]) { color:var(--tt-replay-lyric) !important; }
+    [data-tt-replay-next-lyric] :is(.typing-next-lyric,[data-typing-replay-target~="nextLyric"],[data-typing--replay-target~="nextLyric"],[data-typing--game-target~="nextLyric"],[data-typing-game-target~="nextLyric"]) { color:var(--tt-replay-next-lyric) !important; }
+    [data-tt-replay-typed] :is(.typing-main .typed,.typing-sub .typed,.target-typed,.replay-char-correct) { color:var(--tt-replay-typed) !important; }
+    [data-tt-replay-current-char] :is(.typing-main .current,.target-next) { color:var(--tt-replay-current-char) !important; }
+    [data-tt-replay-untyped] :is(.typing-main .untyped,.target-remaining) { color:var(--tt-replay-untyped) !important; }
+  `);
+  const areaSelector = '[data-controller~="battle-play"] :is(.battle-typing-area,[data-battle-play-target~="typingArea"])';
+  const rowSelector = '.typing-main,.typing-sub,.tt-ghost-line,.tt-bp-kana-line';
+  function fitBattle(area,opened) {
+    const parent = area.parentElement;
+    if (!parent || !area.getClientRects().length) return;
+    const screen = document.documentElement.clientWidth || window.innerWidth;
+    const base = parent.getBoundingClientRect(), origin = getComputedStyle(parent);
+    const px = value => parseFloat(value) || 0;
+    const start = base.left + px(origin.paddingLeft) + px(origin.borderLeftWidth);
+    const end = base.right - px(origin.paddingRight) - px(origin.borderRightWidth);
+    if (end <= start || !screen) return;
+    const frame = area.getBoundingClientRect();
+    let left = 0, right = screen;
+    function reserve(rect, middle) {
+      if (rect.width < 1 || rect.height < 1 || rect.bottom <= frame.top || rect.top >= frame.bottom) return;
+      if (rect.right <= middle && rect.right > 0) left = Math.max(left, rect.right);
+      if (rect.left >= middle && rect.left < screen) right = Math.min(right, rect.left);
+    }
+    for (const side of document.querySelectorAll('.sidebar, .admin-sidebar')) {
+      if (getComputedStyle(side).visibility === 'hidden') continue;
+      const box = side.getBoundingClientRect();
+      if (box.width && box.right>0 && box.left<screen && box.width<screen*.6) {
+        if (box.left<=0) left = Math.max(left,box.right);
+        else if (box.right>=screen-1) right = Math.min(right,box.left);
+      }
+    }
+    for (let branch=area; branch && branch!==document.body; branch=branch.parentElement) {
+      const outer = branch.parentElement;
+      if (!outer) break;
+      const style = getComputedStyle(outer);
+      const rect = outer.getBoundingClientRect();
+      if (outer!==document.body && /^(hidden|clip|scroll|auto)$/.test(style.overflowX)) {
+        const canExpand = /^(hidden|clip)$/.test(style.overflowX) &&
+          outer.closest('[data-controller~="battle-play"]') &&
+          outer.scrollHeight<=outer.clientHeight+1 && rect.width < screen-12;
+        if(canExpand) {
+          outer.setAttribute('data-tt-play-pass','');
+          opened.add(outer);
+        } else {
+          left = Math.max(left, rect.left + px(style.borderLeftWidth));
+          right = Math.min(right, rect.right - px(style.borderRightWidth));
+        }
+      }
+      if (outer===document.body) break;
+      const col = branch===area ? base : branch.getBoundingClientRect();
+      for (const peer of outer.children) {
+        if (peer===branch || !peer.getClientRects().length || /^(absolute|fixed)$/.test(getComputedStyle(peer).position)) continue;
+        reserve(peer.getBoundingClientRect(), (col.left+col.right)/2);
+      }
+    }
+    const l = Math.ceil(left)+6, r = Math.floor(right)-6;
+    if (r-l<120) return;
+    for (const [name,value] of [['w',r-l],['l',l-start],['r',end-r]]) {
+      const key = '--tt-play-'+name;
+      const next = value+'px';
+      if (area.style.getPropertyValue(key)!==next) area.style.setProperty(key,next);
+    }
+    for (const row of area.querySelectorAll(rowSelector)) followText(row);
+  }
+
+  function followText(row) {
+    if (!row.clientWidth || row.scrollWidth<=row.clientWidth) return;
+    const cursor = row.querySelector('.current,.tt-ghost-current,.tt-bp-kana-current');
+    const typed = row.querySelector('.typed,.tt-ghost-typed,.tt-bp-kana-done');
+    if (!cursor && !typed) return;
+    const point = cursor ? cursor.offsetLeft : typed.offsetWidth;
+    row.scrollLeft = Math.max(0, point - row.clientWidth / 3);
+  }
+
+  function watchBattle(area) {
+    let frame=0;
+    const opened=new Set();
+    const resize=()=>{ if(!frame)frame=requestAnimationFrame(()=>{frame=0;if(area.isConnected)fitBattle(area,opened);}); };
+    const observer=typeof ResizeObserver==='function' ? new ResizeObserver(resize) : null;
+    for(let n=area;n && n!==document.body;n=n.parentElement)observer?.observe(n);
+    const extra=new MutationObserver(records=>{
+      const rows=new Set();
+      for(const r of records){
+        const row=(r.target.nodeType===1?r.target:r.target.parentElement)?.closest('.tt-ghost-line,.tt-bp-kana-line');
+        if(row)rows.add(row);
+      }
+      for (const row of rows) followText(row);
+    });
+    extra.observe(area,{childList:true,subtree:true,characterData:true});
+    window.addEventListener('resize',resize);
+    document.addEventListener('transitionend',resizeSidebar);
+    function resizeSidebar(e){ if(e.target.matches?.('.sidebar,.main'))resize(); }
+    resize();
+    return ()=>{
+      observer?.disconnect();extra.disconnect();cancelAnimationFrame(frame);
+      window.removeEventListener('resize',resize);
+      document.removeEventListener('transitionend',resizeSidebar);
+      for(const outer of opened)outer.removeAttribute('data-tt-play-pass');
+      for(const key of ['w','l','r'])area.style.removeProperty('--tt-play-'+key);
+    };
+  }
+
+
+  const replayIDs = ['typing-replay','typing--replay','typing--game','typing-game'];
+  const lyricTargets = replayIDs.flatMap(id=>['currentLyric','nextLyric'].map(k=>'[data-'+id+'-target~="'+k+'"]')).join(',');
+  const colorMap = [
+    ['lyricColor','lyric_color','lyric'],['nextLyricColor','next_lyric_color','next-lyric'],
+    ['typedColor','correct_color','typed'],['currentCharColor','next_char_color','current-char'],
+    ['untypedColor','untyped_color','untyped']
+  ];
+  function renderRuby(node) {
+    if (node.childElementCount) return;
+    const source=node.textContent;
+    if(!/<(?:ruby|rt|rb|rp|span)\b/i.test(source)) return;
+    const template=document.createElement('template');
+    template.innerHTML=source;
+    const result=document.createDocumentFragment();
+    const append=(input, target)=>{
+      for(const child of input.childNodes) {
+        if(child.nodeType===3){target.append(child.data);continue;}
+        if(child.nodeType!==1)continue;
+        const tag=child.localName;
+        if(/^(script|style|iframe|svg|math|object|template)$/.test(tag))continue;
+        let next=target;
+        if(/^(ruby|rb|rt|rp)$/.test(tag))next=document.createElement(tag);
+        if(tag==='span'){
+          const names=[...child.classList].filter(x=>/^ls-\d+(?:-v\d+)?$/.test(x));
+          if(names.length){
+            next=document.createElement(tag);
+            next.className=names.join(' ');
+          }
+        }
+        if(next!==target)target.append(next);
+        append(child,next);
+      }
+    };
+    append(template.content,result);
+    if(result.querySelector('ruby,rt,rb,rp,span'))node.replaceChildren(result);
+  }
+
+  let paletteRequest;
+  function savedColors(){
+    if(!paletteRequest)paletteRequest=(async()=>{
+      let saved={};
+      try { saved=JSON.parse(localStorage.getItem('typing_settings')||'{}') || {}; } catch {}
+      try {
+        const res=await fetch('/api/typing_settings',{credentials:'same-origin',headers:{Accept:'application/json','X-Requested-With':'XMLHttpRequest'}});
+        if(res.ok){
+          const values=(await res.json())?.effect_settings;
+          if(values)for(const [name,key] of colorMap)if(key in values)saved[name]=values[key];
+        }
+      }catch{}
+      return saved;
+    })();
+    return paletteRequest;
+  }
+
+  function renderReplay(root,id) {
+    let disposed=false, revision=0;
+    const isReplay=()=>id.endsWith('replay') || /\/play\/typing\/\d+\/replay\//.test(location.pathname) ||
+      /^(true|1)$/.test(root.getAttribute('data-'+id+'-replay-mode-value')) || controller(root,id)?.replayModeValue===true;
+    function paint(colors) {
+      for(const [key,,css] of colorMap){
+        const v=colors?.[key];
+        const prop='--tt-replay-'+css;
+        if(typeof v==='string' && /^(?:#[a-f\d]{3,4}|#[a-f\d]{6}|#[a-f\d]{8}|transparent)$/i.test(v)){
+          root.style.setProperty(prop,v);
+          root.setAttribute('data-tt-replay-'+css,'');
+        } else {
+          root.style.removeProperty(prop);
+          root.removeAttribute('data-tt-replay-'+css);
+        }
+      }
+    }
+    async function syncColors(){
+      const seq=++revision;
+      if(!isReplay()){paint(null);return;}
+      const ctl=controller(root,id)?.settingsController || ['typing--settings','typing-settings'].map(k=>{
+        const el=document.querySelector('[data-controller~="'+k+'"]');
+        return el && controller(el,k);
+      }).find(Boolean);
+      const colors=ctl?.getSettings?.() || await savedColors();
+      if(!disposed && root.isConnected && seq===revision)paint(colors);
+    }
+    let active=false;
+    function sync(){
+      const rows=[...root.querySelectorAll(lyricTargets)];
+      const on=isReplay() && rows.some(row=>row.textContent.length>0);
+      if(on){
+        for(const row of rows)renderRuby(row);
+        if(!active)void syncColors();
+      }else if(active && !isReplay())paint(null);
+      active=on;
+    }
+    const listener=()=>{paletteRequest=null;if(active)void syncColors();};
+    const events=['typing--settings:changed','typing--settings:loaded','typing-settings:changed','typing-settings:loaded'];
+    for(const e of events)document.addEventListener(e,listener);
+    const watch=new MutationObserver(records=>{
+      if(records.some(r=>r.type==='attributes'||(r.target.nodeType===1?r.target:r.target.parentElement)?.matches?.(lyricTargets) ||
+        [...r.addedNodes].some(node=>node.nodeType===1 ? (node.matches(lyricTargets)||node.querySelector(lyricTargets)) :
+          node.parentElement?.matches?.(lyricTargets))))sync();
+    });
+    watch.observe(root,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['data-'+id+'-replay-mode-value']});
+    sync();
+    return ()=>{
+      disposed=true;watch.disconnect();paint(null);
+      for(const e of events)document.removeEventListener(e,listener);
+    };
+  }
+
+
+  const soundKey='tt-line-tones-v1';
+  const cues=[['line','ライン開始音'],['finish','最終ライン終了音']];
+  function preferences(value) {
+    const p={};
+    for(const [key] of cues){
+      const volume=value?.[key+'Volume'];
+      p[key]=value?.[key]===true;
+      p[key+'Volume']=Number.isFinite(volume)?Math.min(100,Math.max(0,Math.round(volume))):35;
+    }
+    return p;
+  }
+  let prefs=preferences(GM_getValue(soundKey,{})), audio, resuming;
+  const soundOn=()=>prefs.line || prefs.finish;
+  function unlock(){
+    try{
+      const Audio=window.AudioContext || window.webkitAudioContext;
+      if(!Audio)return;
+      if(!audio || audio.state==='closed')audio=new Audio();
+      if(audio.state==='suspended' && !resuming){
+        resuming=audio.resume().catch(()=>{}).finally(()=>{resuming=null;});
+      }
+    }catch{}
+  }
+  function tone(key,preview=false) {
+    const volume=prefs[key+'Volume'];
+    if(!volume || (!preview && !prefs[key]))return;
+    unlock();
+    if(!audio || audio.state!=='running'){
+      if(preview && resuming)resuming.then(()=>{if(audio.state==='running')tone(key,true);});
+      return;
+    }
+    const start=audio.currentTime+.004;
+    const notes=key==='line'?[[880,0,.055]]:[[659.25,0,.085],[987.77,.088,.145]];
+    for(const [hz,delay,len] of notes){
+      const at=start+delay;
+      const osc=audio.createOscillator(),gain=audio.createGain();
+      osc.type='sine';
+      osc.frequency.setValueAtTime(hz,at);
+      gain.gain.setValueAtTime(0,at);
+      gain.gain.linearRampToValueAtTime(.14*(volume/100)**1.5,at+.005);
+      gain.gain.exponentialRampToValueAtTime(.0001,at+len);
+      osc.connect(gain);gain.connect(audio.destination);
+      osc.onended=()=>{osc.disconnect();gain.disconnect();};
+      osc.start(at);osc.stop(at+len+.005);
+    }
+  }
+  for(const e of ['pointerdown','keydown','touchend']){
+    document.addEventListener(e,()=>{if(soundOn() && audio?.state!=='running')unlock();},{capture:true,passive:true});
+  }
+
+  const soundFields='[data-setting="typeSound"],[data-setting="typeSoundVolume"],[data-setting="missSoundVolume"],[data-setting="clearSound"]';
+  const soundSection='fieldset,.settings-section,.setting-section,.settings-group,.setting-group';
+  function syncFields() {
+    for(const row of document.querySelectorAll('.tt-line-cue')){
+      const key=row.dataset.cue;
+      row.querySelector('[type=checkbox]').checked=prefs[key];
+      row.querySelector('[type=range]').value=String(prefs[key+'Volume']);
+      row.querySelector('output').textContent=prefs[key+'Volume']+'%';
+    }
+  }
+  function mountSounds() {
+    const groups=new Set();
+    for(const field of document.querySelectorAll(soundFields)){
+      const group=field.closest(soundSection);
+      if(group && (group.closest('[data-tab="input"],[data-tab="input_settings"]') || group.closest('[data-controller~="typing--settings"],[data-controller~="typing-settings"],.settings-panel')))groups.add(group);
+    }
+    for(const group of groups){
+      if(group.querySelector('.tt-line-cues'))continue;
+      const block=document.createElement('div');
+      block.className='tt-line-cues';
+      block.setAttribute('data-turbo-temporary','');
+      const save=()=>{GM_setValue(soundKey,{...prefs});syncFields();};
+      for(const [key,label] of cues){
+        const row=document.createElement('div');
+        row.className='tt-line-cue';row.dataset.cue=key;
+        const name=document.createElement('label'),box=document.createElement('input');
+        box.type='checkbox';name.append(box,label);
+        box.addEventListener('change',()=>{prefs[key]=box.checked;save();if(box.checked)tone(key,true);});
+        const slider=document.createElement('input'),out=document.createElement('output');
+        slider.type='range';slider.min='0';slider.max='100';slider.step='1';
+        slider.setAttribute('aria-label',label+'の音量');
+        const change=()=>{prefs[key+'Volume']=Number(slider.value);out.textContent=slider.value+'%';};
+        slider.addEventListener('input',change);
+        slider.addEventListener('change',()=>{change();save();});
+        const preview=document.createElement('button');
+        preview.type='button';preview.textContent='試聴';
+        preview.setAttribute('aria-label',label+'を試聴');
+        preview.addEventListener('click',()=>tone(key,true));
+        row.append(name,slider,out,preview);block.append(row);
+      }
+      const note=document.createElement('small');
+      note.textContent='練習・対戦用。最後の入力行は、打ち切った時か時間切れの時に一度だけ終了音を鳴らします。';
+      block.append(note);group.append(block);
+    }
+    syncFields();
+  }
+  GM_addValueChangeListener(soundKey,(_key,_old,value,remote)=>{
+    if(remote){prefs=preferences(value);syncFields();}
+  });
+
+
+  function cueTracker(battle,emit){
+    let chart, last=-1, previous=-1, finalPlayed=false, endTime=Infinity, playing=false;
+    function reset(){previous=-1; finalPlayed=false;playing=false;}
+    return function update(c){
+      const state=battle?c?.gameState:c?.stateValue;
+      if(!c || c.replayModeValue || c._replayEngine ||
+         (battle ? ((c.isSpectatorValue||c.isWaitingPlayerValue) && !c.isPracticeModeValue) : !c.practiceMode)){
+        reset();return false;
+      }
+      if(state==='paused')return false;
+      const data=c.lyricsData;
+      if(!data?.typingArray || !data.lyricsArray || (state!=='playing' && state!=='finished')){
+        reset();return false;
+      }
+      if(chart!==data){
+        reset();chart=data;last=-1;
+        for(let i=0;i<data.lyricsArray.length;i++){
+          if(data.lyricsArray[i]?.[1]==='end')break;
+          if(data.typingArray[i]?.length)last=i;
+        }
+        const t=Number(data.lyricsArray[last+1]?.[0] ?? data.movieTotalTime);
+        endTime=Number.isFinite(t) && t>0 ? t : Infinity;
+      }
+      const idx=Number(c.count)-1;
+      if(last<0 || !Number.isInteger(idx) || idx<0){reset();return state==='playing';}
+      const now=Number(c._lineProgressTime ?? c.headTime ?? c.currentTime);
+      const finish=()=>{if(!finalPlayed){finalPlayed=true;emit('finish');}};
+      if(state==='finished'){
+        if(playing && previous===last && (c.completed || now>=endTime || idx>last))finish();
+        reset();return false;
+      }
+      if(idx<previous){finalPlayed=false;previous=-1;}
+      if(previous===last && idx>last)finish();
+      if(idx!==previous && idx<=last && data.typingArray[idx]?.length)emit('line');
+      previous=idx;
+      playing=true;
+      if(idx===last && (c.completed===true || (now>=endTime && !c._practiceLinePaused)))finish();
+      return true;
+    };
+  }
+  function watchSound(root,id) {
+    const tracker=cueTracker(id==='battle-play',tone);
+    let frame,wait,stopped=false;
+    function tick(){
+      if(stopped || !root.isConnected)return;
+      let active=false;
+      try {
+        if(soundOn())active=tracker(controller(root,id));
+        else tracker(null);
+      }catch{}
+      if(active && !document.hidden)frame=requestAnimationFrame(tick);
+      else wait=setTimeout(tick,active?80:180);
+    }
+    tick();
+    return ()=>{stopped=true;cancelAnimationFrame(frame);clearTimeout(wait);};
+  }
+
+
+  const live = new Map();
+  const roots = [...replayIDs,'battle-play'].map(id=>'[data-controller~="'+id+'"]').join(',');
+  const watchFor = [roots,areaSelector,soundFields,'.tt-line-cues'].join(',');
+  function controller(node,id){
+    const page=typeof unsafeWindow!=='undefined'?unsafeWindow:window;
+    try{return page.Stimulus?.getControllerForElementAndIdentifier(node,id);}catch{return null;}
+  }
+  let refreshFrame=0, suspended=false;
+  function refresh(){
+    refreshFrame=0;
+    if(suspended || !document.body)return;
+    const active=new Set();
+    function track(node,kind,create){
+      active.add(node);
+      const old=live.get(node);
+      if(old?.kind===kind)return;
+      old?.dispose();
+      live.set(node,{kind,dispose:create()});
+    }
+    for(const area of document.querySelectorAll(areaSelector))track(area,'width',()=>watchBattle(area));
+    for(const root of document.querySelectorAll(roots)){
+      const id=['battle-play',...replayIDs].find(name=>root.matches('[data-controller~="'+name+'"]'));
+      track(root,id,()=>{
+        const stopSound=id.endsWith('replay') ? null : watchSound(root,id);
+        const stopReplay=id==='battle-play' ? null : renderReplay(root,id);
+        return ()=>{stopSound?.();stopReplay?.();};
+      });
+    }
+    for(const [node,item] of live){
+      if(active.has(node))continue;
+      item.dispose();live.delete(node);
+    }
+    mountSounds();
+  }
+  function queue(){
+    if(!suspended && !refreshFrame)refreshFrame=requestAnimationFrame(refresh);
+  }
+  const observer=new MutationObserver(changes=>{
+    for(const r of changes){
+      if(r.type==='attributes' || [...r.addedNodes,...r.removedNodes].some(n=>n.nodeType===1 && (n.matches(watchFor)||n.querySelector(watchFor))))return queue();
+    }
+  });
+  function resume(){
+    suspended=false;
+    observer.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['data-controller','data-battle-play-target','data-setting']});
+    queue();
+  }
+  function stop(){
+    suspended=true;observer.disconnect();cancelAnimationFrame(refreshFrame);refreshFrame=0;
+    for(const item of live.values())item.dispose();
+    live.clear();paletteRequest=null;
+  }
+  document.addEventListener('turbo:before-cache',stop);
+  for(const event of ['turbo:render','turbo:load'])document.addEventListener(event,resume);
+  window.addEventListener('pagehide',stop);
+  window.addEventListener('pageshow',resume);
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',resume,{once:true});
+  else resume();
+
 })();

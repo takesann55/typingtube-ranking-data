@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TypingTube アシスト
 // @namespace    https://typing-tube.net/
-// @version      8.2.3
+// @version      8.2.4
 // @description  ユーザー識別カラー・フォロー、ブロックユーザー表示・コメントリアクション表示切替・ライブリアクション一括送信・過去ランキングから検索・拡張プレイリストの追加・プレイ中のフォーカス・tabキーでかな入力に切り替え・等幅フォント設定・リプレイ対戦・全体チャットの右側表示・ルーム設定プリセット・更新案内
 // @match        https://typing-tube.net/*
 // @match        https://www.typing-tube.net/*
@@ -22,9 +22,14 @@
 (() => {
   'use strict';
   const TT_RELEASE = {
-    version: '8.2.3',
-    updatedAt: '2026y/12m/16d 15:04',
+    version: '8.2.4',
+    updatedAt: '2026y/12m/16d 15:54',
     changes: [
+      '8.2.4の更新内容',
+      '対戦・観戦時のスコアボードを動画の高さに合わせ、ミス数とコンボ数の位置をそろえました。',
+      '対戦中の長いラインでは、動画の幅から画面右端までプレイ枠が必要な分だけ広がります。',
+      '空白行やスキップ案内によってプレイ枠の高さが変わらないようにしました。',
+      'ルーム設定に「一人のときにルームを維持」を追加しました。オンにするとホスト一人で待機中のみ、離席中も在席として通知します（初期設定はオフ）。',
       '8.2.3の更新内容',
       'ライン音の出力調整しました。設定 → 入力 → 効果音で音量を調整できます（0%でオフ）。かな表示・ローマ字表示の練習にも対応',
       '標準リプレイで打鍵音・ライン音を使う設定を追加しました。対戦相手のリプレイは常に無音です。',
@@ -1475,7 +1480,7 @@ void(async()=>{
 (() => {
   'use strict';
   if (window.top !== window || document.documentElement.hasAttribute('data-tt-extended-playlist')) return;
-  document.documentElement.setAttribute('data-tt-extended-playlist', '8.2.3');
+  document.documentElement.setAttribute('data-tt-extended-playlist', '8.2.4');
 
   const KEY = 'tt-extended-playlist-v1';
   const HISTORY_KEY = 'tt-extended-playlist-proposal-history-v1';
@@ -7010,6 +7015,7 @@ GM_addStyle(`
       margin:0 !important;overflow:hidden;transform:none !important;overflow-anchor:none;
     }
     [data-tt-stage-board]:not(.is-hidden):not(.scoreboard-none):not([hidden]) {display:flex !important;flex-direction:column !important;}
+    [data-tt-board-height]:not([data-tt-stage-board]) { box-sizing:border-box;min-height:0 !important;height:var(--tt-board-h) !important;max-height:var(--tt-board-h) !important;overflow-y:auto; }
     [data-tt-stage-board] :is([data-battle--scoreboard-target~="scoreboardBody"],[data-battle-scoreboard-target~="scoreboardBody"],.battle-scoreboard-body) {
       flex:1 1 auto !important;min-height:0 !important;height:auto !important;max-height:none !important;overflow-y:auto !important;overflow-x:hidden !important;overscroll-behavior:contain;
     }
@@ -7020,7 +7026,7 @@ GM_addStyle(`
       font-size:.9em;line-height:1.15;pointer-events:none;z-index:1;
     }
     [data-controller~="battle-play"] .battle-score-row {
-      display:grid !important;grid-template-columns:2.2em minmax(0,1fr) auto auto 5.4em minmax(2em,14%) 3.6em !important;
+      display:grid !important;grid-template-columns:2.2em minmax(0,1fr) auto auto 5.4em minmax(2em,14%) var(--tt-count-col,3.6rem) !important;
       grid-template-rows:auto;align-items:center;gap:0 .28em !important;min-width:0;white-space:nowrap !important;
     }
     [data-controller~="battle-play"] .battle-score-row > * { grid-row:1;white-space:nowrap !important;min-width:0 !important;max-width:100%;box-sizing:border-box; }
@@ -7042,7 +7048,7 @@ GM_addStyle(`
     }
     [data-controller~="battle-play"] :is(.typing-main,.typing-sub,.tt-ghost-line,.tt-bp-kana-line,.typing-lyric,.typing-next-lyric,.typing-next-lyric-wrap,.tt-battle-ghost>div) {
       box-sizing:border-box; min-width:0; max-width:100%; white-space:nowrap !important; word-break:normal !important;
-      overflow-wrap:normal !important; overflow:hidden !important; text-overflow:clip !important;
+      overflow-wrap:normal !important; overflow:clip !important; text-overflow:clip !important;
     }
     [data-controller~="battle-play"] :is(.typing-main,.typing-sub,.tt-ghost-line,.tt-bp-kana-line) {
       position:relative; width:100% !important; max-width:none !important; scroll-behavior:auto !important;
@@ -7054,6 +7060,60 @@ GM_addStyle(`
     [data-controller~="battle-play"] .typing-next-line-speed { flex-shrink:0;white-space:nowrap; }
     [data-controller~="battle-play"] .tt-battle-ghost { padding-inline:0;border-inline:0; }
     [data-controller~="battle-play"] .tt-battle-ghost > :not(.tt-ghost-line) { padding-inline:.6rem; }
+    [data-controller~="battle-play"] .battle-score-player { --tt-count-col:3.6rem; }
+    [data-controller~="battle-play"] .battle-score-player > :is(.battle-score-row,.battle-score-input-row) {
+      box-sizing:border-box !important;width:100% !important;min-width:0 !important;max-width:100% !important;
+      padding-inline-end:0 !important;margin-inline:0 !important;border-inline-end-width:0 !important;
+    }
+    [data-controller~="battle-play"] .battle-score-player > .battle-score-input-row {
+      display:grid !important;grid-template-columns:minmax(0,1fr) max-content var(--tt-count-col) !important;
+      column-gap:.28em;align-items:center;
+    }
+    [data-controller~="battle-play"] .battle-score-player .battle-score-input-text {grid-column:1;min-width:0;white-space:nowrap;overflow:hidden;}
+    [data-controller~="battle-play"] .battle-score-player .battle-score-speed {grid-column:2;}
+    [data-controller~="battle-play"] .battle-score-player .battle-score-combo {grid-column:3;}
+    [data-controller~="battle-play"] .battle-score-player :is(.battle-score-miss,.battle-score-combo) {
+      display:block !important;box-sizing:border-box !important;width:var(--tt-count-col) !important;
+      min-width:0 !important;max-width:none !important;justify-self:end !important;
+      margin-inline:0 !important;padding-inline:0 !important;text-align:center !important;
+      font-variant-numeric:tabular-nums;white-space:nowrap;position:static !important;
+    }
+    [data-tt-stage-play] :is(.typing-main,.typing-sub,.tt-ghost-line,.tt-bp-kana-line,.typing-lyric,.typing-next-lyric,.typing-next-lyric-wrap) {
+      overflow:clip !important;white-space:nowrap !important;overflow-anchor:none;
+    }
+    [data-tt-stage-play] :is(.typing-main,.typing-sub,.tt-ghost-line,.tt-bp-kana-line) {
+      min-height:1lh !important;height:1lh !important;
+    }
+    [data-tt-stage-play] :is(.typing-lyric,.typing-next-lyric) {
+      line-height:1.85 !important;min-height:1.85em !important;height:1.85em !important;
+    }
+    [data-tt-stage-play] .typing-next-lyric-wrap {display:flex;align-items:center;flex-wrap:nowrap;gap:.5rem;}
+    [data-tt-stage-play] .typing-next-line-speed {line-height:1.25;max-height:1.4em;}
+    [data-tt-stage-play] :is(.typing-lyric,.typing-next-lyric):empty {display:block !important;}
+    [data-tt-stage-play] :is([data-battle-play-target~="interludeSkipIndicator"],.battle-interlude-skip-indicator,[data-battle-play-target~="requiredSpeed"],.battle-required-speed) {
+      position:static !important;box-sizing:border-box !important;
+      height:1.55rem !important;min-height:1.55rem !important;max-height:1.55rem !important;
+      margin-block:0 !important;padding-block:0 !important;line-height:1.55rem !important;
+      white-space:nowrap;overflow:clip;flex-shrink:0;overflow-anchor:none;
+    }
+    [data-tt-stage-play] :is(.battle-interlude-skip-indicator,[data-battle-play-target~="interludeSkipIndicator"]) {
+      display:flex !important;align-items:center;justify-content:center;gap:.35em;
+    }
+    [data-tt-stage-play] :is(.battle-interlude-skip-indicator,[data-battle-play-target~="interludeSkipIndicator"]).is-hidden {
+      visibility:hidden !important;pointer-events:none;
+    }
+    [data-tt-stage-play] :is(.battle-interlude-skip-indicator,[data-battle-play-target~="interludeSkipIndicator"]):not(.is-hidden):not([hidden]) ~ :is(.battle-required-speed,[data-battle-play-target~="requiredSpeed"]),
+    [data-tt-stage-play] :is(.battle-required-speed,[data-battle-play-target~="requiredSpeed"]).is-hidden,
+    [data-tt-stage-play]:has(:is(.battle-required-speed,[data-battle-play-target~="requiredSpeed"]):not(.is-hidden):not([hidden])) :is(.battle-interlude-skip-indicator,[data-battle-play-target~="interludeSkipIndicator"]).is-hidden {
+      display:none !important;
+    }
+    .tt-solo-hold { margin:.7rem 0 0; padding:.55rem 0; border-top:1px solid var(--border-color,#8886); }
+    .tt-solo-hold .setting-row { display:flex;align-items:center;justify-content:space-between;gap:.5rem; }
+    .tt-solo-hold small { display:block; margin-top:.35rem; color:var(--text-muted,inherit); line-height:1.5; }
+    .tt-solo-hold .toggle-switch { position:relative;display:inline-block;box-sizing:border-box;border:0;width:2.4rem;height:1.3rem;flex:none;cursor:pointer;border-radius:1rem;background:#7778;padding:0; }
+    .tt-solo-hold .toggle-switch::after { content:"";position:absolute;top:.15rem;left:.15rem;width:1rem;height:1rem;border-radius:50%;background:white;transform:none; }
+    .tt-solo-hold .toggle-switch.on {background:var(--accent,#f07823);}
+    .tt-solo-hold .toggle-switch.on::after {left:1.25rem;transform:none;}
     .tt-line-cues {margin-top:.35rem;}
     .tt-line-cues small {display:block;color:var(--text-muted,inherit);line-height:1.55;margin-top:.35rem;}
     .tt-line-cue,.tt-replay-option,.tt-play-size .setting-row {display:flex;flex-wrap:wrap;gap:.45rem;align-items:center;justify-content:space-between;}
@@ -7072,7 +7132,6 @@ GM_addStyle(`
   `);
   const videoSelector='[data-battle-play-target~="videoArea"],.battle-play-video';
   const scoreboardSelector='[data-battle--scoreboard-target~="scoreboard"],[data-battle-scoreboard-target~="scoreboard"],.battle-scoreboard';
-  const rowSelector='.typing-main,.typing-sub,.tt-ghost-line,.tt-bp-kana-line';
   function stageGeometry(available,natural,scale,visible){
     const gap=12, minBoard=330;
     const side=visible && available>=minBoard+gap+360;
@@ -7106,12 +7165,70 @@ GM_addStyle(`
     }
     const measure=()=>schedule(true);
     const resize=typeof ResizeObserver==='function'?new ResizeObserver(()=>schedule()):null;
+    let currentLine=null,peak=0,lineEpoch=0,stage=null,stretchFrame=0;
+    const textRows='.typing-main,.typing-sub,.tt-ghost-line,.tt-bp-kana-line,.typing-lyric,.typing-next-lyric';
+    function lineWidth(row,zoom) {
+      if(!row.textContent || !row.getClientRects().length)return 0;
+      let text=0;
+      if(typeof document.createRange==='function'){
+        const range=document.createRange();
+        range.selectNodeContents(row);
+        if(typeof range.getBoundingClientRect==='function')text=range.getBoundingClientRect().width;
+      }
+      const css=getComputedStyle(row);
+      const pads=(parseFloat(css.paddingLeft)||0)+(parseFloat(css.paddingRight)||0);
+      const inner=row.clientWidth||0;
+      const edge=Math.max(0,(area.offsetWidth||0)-inner);
+      if(row.scrollWidth>inner+1)text=Math.max(text,(row.scrollWidth-pads)*zoom);
+      return text>0 ? Math.ceil(text+(pads+edge)*zoom+3) : 0;
+    }
+    function stretch(){
+      stretchFrame=0;
+      if(dead || !stage || !area?.isConnected || !area.getClientRects().length)return;
+      const {left,size,limit}=stage;
+      const c=controller(root,'battle-play');
+      const index=Number.isInteger(c?.count)?c.count:lineEpoch;
+      const id=[index,size.zoom,size.width,limit].join(':');
+      if(id!==currentLine){peak=0;currentLine=id;}
+      if(peak<limit){
+        for(const row of area.querySelectorAll(textRows)){
+          peak=Math.max(peak,lineWidth(row,size.zoom));
+          if(peak>=limit)break;
+        }
+      }
+      const width=Math.min(limit,Math.max(size.width,peak));
+      set(area,'stage-w',width/size.zoom+'px');
+      const shift=parseFloat(area.style.getPropertyValue('--tt-stage-x'))||0;
+      const delta=left-area.getBoundingClientRect().left;
+      if(Math.abs(delta)>.5)set(area,'stage-x',shift+delta/size.zoom+'px');
+    }
+    function queueStretch(reset=false){
+      if(reset){lineEpoch++;currentLine=null;}
+      if(!dead && !stretchFrame)stretchFrame=requestAnimationFrame(stretch);
+    }
+    function lineMutation(r){
+      let node=r.target.nodeType===1?r.target:r.target.parentElement;
+      if(node===root && r.type==='childList'){
+        node=r.addedNodes[0]?.parentElement;
+        if(!node && r.removedNodes[0]?.nodeType===3)queueStretch();
+      }
+      if(!area || !node || !area.contains(node))return;
+      if(r.type==='attributes'){
+        if(node.matches('.typing-next-line-speed,.tt-battle-ghost,.battle-typing-ui,.typing-main,.typing-sub'))queueStretch();
+        return;
+      }
+      const row=node.closest(textRows);
+      if(!row)return;
+      const nextLine=row.matches('.typing-lyric,.typing-next-lyric') ||
+        (node.matches('.typed,[data-battle-play-target~="typedText"]') && !node.textContent && r.removedNodes.length>0);
+      queueStretch(nextLine);
+    }
     function refreshNodes(){
       const a=root.querySelector('[data-battle-play-target~="typingArea"],.battle-typing-area');
       const v=root.querySelector(videoSelector);
       const b=root.querySelector(scoreboardSelector);
       if(a===area && video===v && b===board)return;
-      clear();resize?.disconnect();
+      clear();resize?.disconnect();stage=null;currentLine=null;
       if(video!==v){baseline=0;ratio=0;}
       area=a;video=v;board=b;remeasure=true;
       for(const n of [root,area,video,root.parentElement])if(n)resize?.observe(n);
@@ -7120,9 +7237,10 @@ GM_addStyle(`
       frame=0;
       if(dead || !root.isConnected)return;
       refreshNodes();
-      if(!area || !area.getClientRects().length)return;
-      if(remeasure)clear();
+      if(!area && !video)return;
+      if(remeasure){clear();currentLine=null;}
       const shown=video && !video.classList.contains('battle-play-video--hidden') && video.getClientRects().length;
+      if(!shown && !area?.getClientRects().length)return;
       if(remeasure || !baseline){
         const box=shown && video.getBoundingClientRect();
         const movie=shown && video.querySelector('iframe')?.getBoundingClientRect();
@@ -7130,11 +7248,11 @@ GM_addStyle(`
         if(rect?.width>100){
           baseline=rect.width;
           ratio=rect.height/rect.width;
-        } else if(!baseline)baseline=Math.min(area.parentElement.getBoundingClientRect().width||640,720);
+        } else if(!baseline)baseline=Math.min((area||video).parentElement.getBoundingClientRect().width||640,720);
         remeasure=false;
       }
       const visible=board && !board.hidden && !board.matches('.scoreboard-none,.is-hidden') &&
-        !board.contains(area) && !area.contains(board) && board.getClientRects().length && getComputedStyle(board).visibility!=='hidden';
+        (!area || (!board.contains(area) && !area.contains(board))) && board.getClientRects().length && getComputedStyle(board).visibility!=='hidden';
       const container=root.closest('.main') || root.closest('main') || root.parentElement || root;
       const bounds=container.getBoundingClientRect();
       const style=getComputedStyle(container);
@@ -7145,7 +7263,7 @@ GM_addStyle(`
         for(const target of [video,area,board]){
           if(!target)continue;
           for(let n=target.parentElement;n && root.contains(n);n=n.parentElement){
-            if(n!==root && video && n.contains(video) && n.contains(area) && (!board || !n.contains(board)))mark(n,'data-tt-stage-track');
+            if(n!==root && video && area && n.contains(video) && n.contains(area) && (!board || !n.contains(board)))mark(n,'data-tt-stage-track');
             const css=getComputedStyle(n);
             if(/^(clip|hidden)$/.test(css.overflowX) && n.scrollHeight<=n.clientHeight+1)mark(n,'data-tt-stage-pass');
             if(n===root)break;
@@ -7153,7 +7271,7 @@ GM_addStyle(`
         }
       }
       left=Math.ceil(left)+4;
-      const size=stageGeometry(Math.floor(right-left)-4,baseline,prefs.scale,visible);
+      const size=stageGeometry(Math.floor(right-left)-4,baseline,prefs.scale,shown && visible);
       const align=(node,role,zoom)=>{
         mark(node,'data-tt-stage-'+role);
         set(node,'stage-w',size.width/zoom+'px');
@@ -7169,22 +7287,31 @@ GM_addStyle(`
         }
         align(video,'video',1);
       }
-      align(area,'play',size.zoom);
-      if(board && !size.side)board.removeAttribute('data-tt-stage-board');
+      const movieBox=shown ? video.getBoundingClientRect() : null;
+      if(board){
+        if(!size.side)board.removeAttribute('data-tt-stage-board');
+        if(movieBox && visible){
+          mark(board,'data-tt-board-height');
+          set(board,'board-h',Math.max(1,movieBox.height)+'px');
+        }else board.removeAttribute('data-tt-board-height');
+      }
       if(size.side){
         mark(board,'data-tt-stage-board');
-        const play=area.getBoundingClientRect();
-        const top=shown?Math.min(play.top,video.getBoundingClientRect().top):play.top;
         set(board,'board-w',size.board+'px');
-        set(board,'board-h',Math.max(1,play.bottom-top)+'px');
         const pos=board.getBoundingClientRect();
         const x=parseFloat(board.style.getPropertyValue('--tt-board-x'))||0;
         const y=parseFloat(board.style.getPropertyValue('--tt-board-y'))||0;
-        const dx=left+size.width+size.gap-pos.left,dy=top-pos.top;
+        const dx=movieBox.right+size.gap-pos.left,dy=movieBox.top-pos.top;
         if(Math.abs(dx)>.5)set(board,'board-x',x+dx+'px');
         if(Math.abs(dy)>.5)set(board,'board-y',y+dy+'px');
       }
-      for(const row of area.querySelectorAll(rowSelector))followText(row);
+      if(!area || !area.getClientRects().length){stage=null;return;}
+      const end=document.documentElement.clientWidth||window.innerWidth;
+      const limit=Math.max(size.width,Math.floor(end-left)-2);
+      stage={left,size,limit};
+      if(!area.hasAttribute('data-tt-stage-play') || Number(area.style.getPropertyValue('--tt-stage-zoom'))!==size.zoom)align(area,'play',size.zoom);
+      if(stretchFrame)cancelAnimationFrame(stretchFrame);
+      stretch();
     }
     const parts=[videoSelector,scoreboardSelector,'[data-battle-play-target~="typingArea"]','.battle-typing-area','.tt-battle-ghost','iframe'].join(',');
     function placeCheer(effect){
@@ -7195,14 +7322,12 @@ GM_addStyle(`
       set(effect,'cheer-right',Math.max(0,distance+5)+'px');
     }
     const events=new MutationObserver(records=>{
-      const rows=new Set();
       for(const r of records){
+        lineMutation(r);
         if(r.type==='attributes'){
           if(r.target===video || r.target===board || r.target===area || r.target===document.body || r.target===root)measure();
           continue;
         }
-        const row=(r.target.nodeType===1?r.target:r.target.parentElement)?.closest('.tt-ghost-line,.tt-bp-kana-line');
-        if(row)rows.add(row);
         for(const n of r.addedNodes)if(n.nodeType===1 && n.matches('.battle-cheer-effect'))placeCheer(n);
         for(const node of [...r.addedNodes,...r.removedNodes]){
           if(node.nodeType===1 && (node.matches(parts)||node.querySelector(parts))){
@@ -7211,7 +7336,6 @@ GM_addStyle(`
           }
         }
       }
-      for(const row of rows)followText(row);
     });
     events.observe(root,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['class','hidden']});
     events.observe(document.body,{attributes:true,attributeFilter:['class']});
@@ -7221,19 +7345,11 @@ GM_addStyle(`
     function sidebar(e){if(e.target.matches?.('.sidebar,.main'))measure();}
     schedule();
     return ()=>{
-      dead=true;events.disconnect();resize?.disconnect();cancelAnimationFrame(frame);clear();
+      dead=true;events.disconnect();resize?.disconnect();cancelAnimationFrame(frame);cancelAnimationFrame(stretchFrame);clear();
       window.removeEventListener('resize',measure);
       document.removeEventListener('tt-play-options',schedule);
       document.removeEventListener('transitionend',sidebar);
     };
-  }
-  function followText(row) {
-    if (!row.clientWidth || row.scrollWidth<=row.clientWidth) return;
-    const cursor = row.querySelector('.current,.tt-ghost-current,.tt-bp-kana-current');
-    const typed = row.querySelector('.typed,.tt-ghost-typed,.tt-bp-kana-done');
-    if (!cursor && !typed) return;
-    const point = cursor ? cursor.offsetLeft : typed.offsetWidth;
-    row.scrollLeft = Math.max(0, point - row.clientWidth / 3);
   }
 
   const replayIDs = ['typing-replay','typing--replay','typing--game','typing-game'];
@@ -7701,9 +7817,88 @@ GM_addStyle(`
     };
   }
 
+  const waitingRooms=['battle-room','vocabulary-battle-room'];
+  const roomRoots=waitingRooms.map(id=>'[data-controller~="'+id+'"]').join(',');
+  function watchSoloRoom(root,id){
+    const path=id==='battle-room'?'/battle/':'/vocabulary_battle/';
+    const target=name=>'[data-'+id+'-target~="'+name+'"]';
+    const panel=item('div','tt-solo-hold');
+    panel.setAttribute('data-turbo-temporary','');
+    const row=item('div','setting-row');
+    const title='一人のときにルームを維持';
+    const btn=item('button','toggle-switch');
+    btn.setAttribute('role','switch');btn.setAttribute('aria-label',title);
+    const note=item('small','');
+    row.append(item('span','setting-label',title),btn);
+    panel.append(row,note);
+    let binding=null,enabled=false,key='',ended=false;
+    function host(c){
+      return !!c && root.isConnected && !ended && c.isMasterValue===true &&
+        Number(c.currentUserValue)>0 && String(c.currentUserValue)===String(c.ownerUserIdValue) &&
+        c.roomStatusValue==='waiting' && location.pathname.replace(/\/$/,'')===path+c.roomIdValue;
+    }
+    function alone(c){
+      if(!host(c) || c.players?.length!==1 || c.spectators?.length!==0)return false;
+      const player=c.players[0];
+      return player?.role==='player' && String(player.user_id)===String(c.currentUserValue) &&
+        (!c.currentPlayerIdValue || String(player.id)===String(c.currentPlayerIdValue));
+    }
+    function detach(){
+      if(!binding)return;
+      const {sub,wrapper,original,own}=binding;
+      if(sub.perform===wrapper){
+        if(own)sub.perform=original;
+        else delete sub.perform;
+      }
+      binding=null;
+    }
+    function bind(c){
+      const sub=c.subscription;
+      if(binding && (binding.sub!==sub || binding.c!==c || !enabled))detach();
+      if(!enabled || !sub || binding || typeof sub.perform!=='function')return;
+      const original=sub.perform,own=Object.prototype.hasOwnProperty.call(sub,'perform');
+      const wrapper=function(...args){
+        if(args[0]==='heartbeat' && args[1]?.active===false && enabled && binding?.sub===sub &&
+           c.subscription===sub && alone(c))args[1]={...args[1],active:true};
+        return Reflect.apply(original,this,args);
+      };
+      try{
+        sub.perform=wrapper;
+        if(sub.perform===wrapper)binding={sub,wrapper,original,own,c};
+      }catch{}
+    }
+    function sync(){
+      const c=controller(root,id);
+      if(!host(c)){detach();panel.remove();return;}
+      const next='tt-solo-room-hold-v1:'+c.currentUserValue;
+      if(key!==next){key=next;enabled=GM_getValue(key,false)===true;}
+      const settings=root.querySelector(target('settingsSection'));
+      const list=root.querySelector(target('playerList'));
+      if(settings){
+        if(panel.parentElement!==settings)settings.append(panel);
+      }else if(list && list.nextElementSibling!==panel)list.after(panel);
+      bind(c);
+      btn.classList.toggle('on',enabled);
+      btn.setAttribute('aria-checked',String(enabled));
+      const status=!enabled?'オフ':!binding?'通信の接続待ち':alone(c)?'維持中':'一人になるまで停止中';
+      const text=status+'：ホスト一人で待機中のみ、離席時も在席として通知します。参加者・観戦者がいる間は通常どおりです。';
+      if(note.textContent!==text)note.textContent=text;
+    }
+    btn.addEventListener('click',()=>{
+      if(!key || !host(controller(root,id)))return;
+      enabled=!enabled;
+      GM_setValue(key,enabled);
+      sync();
+    });
+    const timer=setInterval(sync,2000);
+    sync();
+    return ()=>{ended=true;clearInterval(timer);detach();panel.remove();};
+  }
+
+
   const live = new Map();
   const roots = [...replayIDs,'battle-play'].map(id=>'[data-controller~="'+id+'"]').join(',');
-  const watchFor = [roots,soundFields,'.tt-line-cues','.tt-play-size','[data-tab="other"]'].join(',');
+  const watchFor = [roots,roomRoots,soundFields,'.tt-line-cues','.tt-play-size','[data-tab="other"]'].join(',');
   function controller(node,id){
     const page=typeof unsafeWindow!=='undefined'?unsafeWindow:window;
     try{return page.Stimulus?.getControllerForElementAndIdentifier(node,id);}catch{return null;}
@@ -7719,6 +7914,10 @@ GM_addStyle(`
       if(old?.kind===kind)return;
       old?.dispose();
       live.set(node,{kind,dispose:create()});
+    }
+    for(const root of document.querySelectorAll(roomRoots)){
+      const id=waitingRooms.find(key=>root.matches('[data-controller~="'+key+'"]'));
+      track(root,id,()=>watchSoloRoom(root,id));
     }
     for(const root of document.querySelectorAll(roots)){
       const id=['battle-play',...replayIDs].find(name=>root.matches('[data-controller~="'+name+'"]'));

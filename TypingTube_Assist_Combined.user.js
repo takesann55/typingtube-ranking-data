@@ -21,28 +21,706 @@
 
 (() => {
   'use strict';
+  if(window.top!==window || document.__ttAssistHub)return;
+  document.__ttAssistHub=true;
+  const TTA=(()=>{
+    const storage='tt-assist-features-v1',font='tt-roma-font-v1',audio='tt-line-tones-v1',random='tt-extended-playlist-random-settings-v1';
+    const groups=[],fields=new Map();
+    let group;
+    const category=(id,name,icon,view='battle')=>{group={id,name,icon,view,rows:[]};groups.push(group);};
+    function add(key,label,initial=true,hint='',extra={}){
+      const row={key,label,initial,hint,group,type:'switch',...extra};
+      group.rows.push(row);fields.set(key,row);return row;
+    }
+    const number=(key,label,value,min,max,step,unit,extra={})=>add(key,label,value,'',{type:'number',min,max,step,unit,...extra});
+    const stored=(key,label,value,store,prop,hint='')=>add(key,label,value,hint,{store,prop});
+    category('battle','対戦画面','columns-gap');
+    for(const [key,title] of [['sideLayout','動画を左、スコアボードを右に配置'],['fitBoard','スコアボードの高さを動画に合わせる'],['expandLines','長いラインでプレイ枠を右に広げる']]){
+      stored(key,title,true,audio,key);
+      if(key==='sideLayout')number('scale','動画・プレイ枠の倍率',100,50,200,10,'%',{store:audio,prop:'scale',requires:key});
+    }
+    number('boardMin','スコアボードの最小幅',330,260,640,10,'px',{requires:'sideLayout'});
+    number('boardGap','動画とスコアボードの間隔',12,0,48,1,'px',{requires:'sideLayout'});
+    add('stable','空白行・スキップ案内の縦揺れ防止');
+    add('noWrap','長い行の折り返し防止',true,'横幅の自動拡張・縦揺れ防止を使う行は1行で表示します。');
+    add('alignScore','ミスとコンボの列をそろえる');
+    add('alignCheer','応援マークをスコアの左に整列');
+    number('countWidth','ミス・コンボ列の幅',3.6,2.5,6,.1,'rem',{requires:'alignScore'});
+    category('input','入力・フォント','keyboard');
+    stored('customFont','見本のアルファベットを変更',false,font,'enabled');
+    add('fontName','フォント','Consolas','端末にないフォントは等幅フォントで代用します。',{type:'select',choices:['TypingTube標準','Consolas','Courier New','Cascadia Mono','Lucida Console','JetBrains Mono'],store:font,prop:'font',requires:'customFont'});
+    stored('upper','アルファベットを大文字で表示',false,font,'uppercase').requires='customFont';
+    number('fontSize','文字サイズ',null,8,96,.1,'px',{store:font,prop:'size',requires:'customFont'});
+    number('spacing','文字間隔',null,-3,20,.1,'px',{store:font,prop:'spacing',requires:'customFont'});
+    stored('join','入力済みと次の文字のすき間を除去',true,font,'joinBattle');
+    add('focus','クリックでプレイ枠にフォーカス');
+    add('focusRing','フォーカス中の枠線');
+    add('cursor','フォーカス中にポインターを隠す');
+    add('focusNote','入力方法と練習スコアの案内');
+    add('soloTab','個人練習でTab入力切替');
+    add('practiceTab','観戦中の練習でTab入力切替',true,'',{requires:'focus'});
+    add('battleTab','対戦本番でTabかなガイド',true,'本番では見本の表示だけが変わります。',{requires:'focus'});
+    category('replay','リプレイ','play-circle');
+    add('soloReplay','個人プレイでリプレイと競う');
+    add('mine','自分のプレイ履歴から選択',true,'',{requires:'soloReplay'});
+    add('rankReplay','ランキングから相手を選択',true,'',{requires:'soloReplay'});
+    number('top','対象の上位人数',20,1,20,1,'人',{requires:'rankReplay'});
+    add('replayDetails','候補の不足データを自動取得',true,'正打数や正打率などをリプレイから補います。',{requires:'soloReplay'});
+    stored('previous','曲のオンライン対戦で前回の自分と競う',false,'tt-battle-previous-v1');
+    add('ghostScore','対戦中の相手・自分のスコアと差');
+    add('ghostSub','リプレイの見本を2行で表示');
+    add('ghostEnd','終了時のリプレイ対戦結果');
+    add('flash','対戦相手のミスでリプレイ欄を光らせる');
+    number('flashOpacity','点滅の濃さ',32,1,100,1,'%',{requires:'flash'});
+    add('ruby','標準リプレイのルビ表示');
+    add('palette','標準リプレイに文字色を反映');
+    category('sound','効果音','volume-up');
+    add('practiceCues','個人練習のライン音');
+    add('battleCues','オンライン対戦・観戦練習のライン音');
+    number('lineVolume','ライン開始音',0,0,100,1,'%',{store:audio,prop:'lineVolume',tone:'line'});
+    number('finishVolume','最終ライン終了音',0,0,100,1,'%',{store:audio,prop:'finishVolume',tone:'finish'});
+    stored('replaySound','標準リプレイの効果音',false,audio,'replay','音量0%で消音。対戦相手のリプレイは常に無音です。');
+    add('replayKey','正打音',true,'',{requires:'replaySound'});
+    add('replayMiss','ミス音',true,'',{requires:'replaySound'});
+    add('replayCues','リプレイのライン音',true,'',{requires:'replaySound'});
+    category('lobby','ロビー・ルーム','people','lobby');
+    add('lobby','全体チャットを一覧の右に配置');
+    number('lobbyWidth','ルーム一覧の幅',36,25,60,1,'%',{requires:'lobby'});
+    add('openChat','全体チャットを自動で開く',true,'',{requires:'lobby'});
+    add('chatGrid','発言者・本文・時刻を整列',true,'',{requires:'lobby'});
+    number('chatSize','チャット文字サイズ',15,10,26,1,'px',{requires:'chatGrid'});
+    add('jump','「最新へ」ボタン',true,'',{requires:'lobby'});
+    add('songPresets','曲ルームの作成プリセット');
+    add('wordPresets','単語帳ルームの作成プリセット');
+    add('autoPreset','既定のプリセットを自動適用');
+    add('order','ルーム各欄の並べ替えと順序の復元');
+    add('hold','一人のときのルーム維持機能',true,'オフで機能を停止。オンでもホスト本人がルーム設定で有効にした場合のみ、離席中も在席を通知します。');
+    category('chat','チャット・ユーザー','chat-left-text','lobby');
+    add('color','ユーザー別の色分け');
+    add('star','フォロー中の★印');
+    add('nick','独自の名前を表示');
+    add('tooltip','ユーザー名にID・詳細を表示');
+    add('block','ブロックした人の発言を隠す',true,'オフにしてもブロック一覧は残ります。');
+    add('kebab','各コメントの「⋮」メニュー');
+    add('lists','入力欄の「…」メニュー');
+    add('online','一覧で最近の発言者を上に表示',true,'',{requires:'lists'});
+    number('seenMinutes','オンラインとみなす時間',5,1,60,1,'分',{requires:'online'});
+    stored('hideReactions','チャットのリアクションを隠す',false,'ttHideChatReactions');
+    add('followButton','プロフィールのフォローボタン');
+    add('nickButton','プロフィールの独自名ボタン');
+    add('blockButton','プロフィールのブロックボタン');
+
+    category('playlist','プレイリスト','music-note-list','playlist');
+    add('editor','専用タブのプレイリスト編集');
+    add('roomList','対戦ルームの拡張プレイリスト');
+    add('laterList','あとでプレイの拡張タブ');
+    add('detail','曲ページからフォルダに保存');
+    add('wide','ルームの曲検索ウィンドウを広げる',true,'',{requires:'roomList'});
+    number('listWidth','ウィンドウの最大幅',1200,600,1800,20,'px',{requires:'wide'});
+    add('listSearch','検索・登録タブ');
+    add('autoSearch','入力後に自動検索',true,'',{requires:'listSearch'});
+    number('delay','検索までの待ち時間',400,100,2500,50,'ms',{requires:'autoSearch'});
+    add('tabs','最後に開いたタブを記憶');
+    add('autoFocus','検索欄・曲数欄に自動フォーカス');
+    add('thumb','曲のサムネイル');
+    add('meta','難易度・制作者などの曲情報');
+    add('view','曲／譜面の閲覧プルダウン');
+    add('picker','曲ごとの保存先フォルダボタン');
+    add('localFilter','開いたフォルダの絞り込み欄');
+    add('folderEdit','フォルダの作成・変更・移動・削除');
+    add('removeSong','曲の削除ボタン');
+    add('importList','標準リストから取り込む');
+    add('addId','ID・URLで保存');
+    add('backup','バックアップの書き出し');
+    add('restore','バックアップから復元');
+    category('random','選曲・提案','shuffle','playlist');
+    add('random','ランダム選曲ツール');
+    stored('randomOpen','選曲ツールを開いた状態にする',true,'tt-extended-playlist-random-visible-v1').requires='random';
+    number('count','ランダム選曲数',1,1,99999,1,'曲',{store:random,prop:'count',requires:'random'});
+    stored('nested','子フォルダの下の階層も含める',false,random,'nested').requires='random';
+    add('drawn','選曲結果の曲リスト',true,'',{requires:'random'});
+    add('propose','拡張プレイリストから曲を提案',true,'',{requires:'roomList'});
+    stored('auto','選曲後に自動で提案',false,random,'auto','ルームの曲数欄でEnterを押すと送信します。プレビューでは送信しません。').requires='propose';
+    add('history','提案の記録・連続提案の除外');
+    number('gap','直近の提案から除外',10,0,1000,1,'曲',{store:'tt-extended-playlist-proposal-gap-v1',requires:'history'});
+    number('historyCount','履歴の表示件数',20,1,1000,1,'曲',{requires:'history'});
+    category('other','検索・ライブ・その他','sliders','other');
+    add('rank','過去ランキングから曲を検索');
+    number('results','検索結果の上限',100,1,500,1,'件',{requires:'rank'});
+    add('rankDates','ランキングの更新日時を取得',true,'',{requires:'rank'});
+    add('monthly','人気ランキングのページ移動で条件を維持');
+    add('bulk','ライブ中のリアクション一括送信');
+    number('bulkMax','一括送信の上限',10,1,10,1,'個',{requires:'bulk'});
+    add('prebuy','ライブのリアクション一括事前購入');
+    add('nativeOptions','サイトの設定画面にも拡張項目を表示');
+    add('notice','更新案内をバージョンごとに一度だけ表示');
+    const master=add('enabled','アシスト機能を使う');
+    group.rows.pop();
+    const read=(k,def)=>GM_getValue(k,def);
+    function snapshot(){
+      const cache=new Map(),values={};
+      for(const f of fields.values()){
+        const key=f.store||storage;
+        if(!cache.has(key))cache.set(key,read(key,null));
+        const object=cache.get(key);
+        let value=!f.store ? object?.[f.key] : f.prop ? object?.[f.prop] : object;
+        if(f.tone && object?.[f.tone]===false)value=0;
+        const ok=f.type==='switch'?typeof value==='boolean':f.type==='select'?f.choices.includes(value):
+          Number.isFinite(value) && value>=f.min && value<=f.max;
+        values[f.key]=ok?value:f.initial;
+      }
+      return values;
+    }
+    function save(initial,draft){
+      const updates=new Map();
+      for(const f of fields.values()){
+        if(initial[f.key]===draft[f.key])continue;
+        const key=f.store||storage,prop=f.store?f.prop:f.key;
+        if(!prop){updates.set(key,draft[f.key]);continue;}
+        if(!updates.has(key))updates.set(key,{...read(key,{})});
+        const object=updates.get(key);
+        object[prop]=draft[f.key];
+        if(f.tone)delete object[f.tone];
+      }
+      for(const [key,value] of updates)GM_setValue(key,value);
+    }
+    const current=snapshot();
+    const api={groups,fields,snapshot,save,current,master,previewTone:null};
+    return api;
+  })();
+  const opt=TTA.current;
+
+  function node(tag,cls='',text=''){
+    const n=document.createElement(tag);
+    if(cls)n.className=cls;
+    if(text)n.textContent=text;
+    if(tag==='button')n.type='button';
+    return n;
+  }
+  function btn(label,handler,cls=''){
+    const b=node('button',cls,label);
+    b.addEventListener('click',handler);
+    return b;
+  }
+  function mountAssist(){
+    const selector='.sn,.sidebar,[data-sidebar-target~="sidebar"],[data-controller~="sidebar"]';
+    const roots=new Set();
+    for(const entry of document.querySelectorAll('[data-section="creation"],.sidebar-section-toggle[data-key="creation"]')){
+      const root=entry.closest(selector);
+      if(root)roots.add(root);
+    }
+    for(const root of document.querySelectorAll('.sn,.sidebar,[data-sidebar-target~="sidebar"]')){
+      if(![...roots].some(n=>n===root||n.contains(root)||root.contains(n)) && !root.querySelector('.sn') && root.querySelector('.sidebar-item,.sidebar-section-toggle'))roots.add(root);
+    }
+    for(const root of roots){
+      for(const link of root.querySelectorAll('[data-section="creation"] .tt-pl-editor-link'))link.remove();
+      if(root.querySelector('.tta-nav'))continue;
+      const anchor=root.querySelector('.sidebar-section-toggle[data-key="creation"],[data-section="creation"]');
+      const nav=node('div','tta-nav');
+      nav.setAttribute('data-turbo-temporary','');
+      const heading=node('button','sidebar-section-toggle tta-head');
+      heading.dataset.key='ttAssist';
+      heading.title='TypingTubeアシスト';
+      heading.setAttribute('aria-label',heading.title);
+      const arrow=node('i','bi bi-chevron-down sidebar-section-chevron');
+      heading.append(node('i','bi bi-sliders'),node('span','',heading.title),arrow);
+      const list=node('div','tta-sub');
+      list.dataset.section='ttAssist';
+      function expand(open){
+        heading.setAttribute('aria-expanded',String(open));
+        arrow.classList.toggle('sidebar-section-chevron-up',open);
+        list.classList.toggle('is-hidden',!open);
+        list.hidden=!open;
+      }
+      expand(GM_getValue('tt-assist-nav-open',true)!==false);
+      heading.addEventListener('click',e=>{
+        e.preventDefault();e.stopPropagation();
+        if(document.body.classList.contains('sidebar-collapsed')){openSettings(heading);return;}
+        expand(list.hidden);GM_setValue('tt-assist-nav-open',!list.hidden);
+      });
+      function action(label,icon,cls){
+        const a=node('button','sidebar-item '+cls);
+        a.title=label;
+        a.setAttribute('aria-label',label);a.setAttribute('aria-haspopup','dialog');
+        a.append(node('i','bi bi-'+icon),node('span','',label));list.append(a);
+        return a;
+      }
+      if(opt.enabled && opt.editor)action('拡張プレイリストを編集','music-note-list','tt-pl-editor-link');
+      const setting=action('設定・プレビュー','gear','tta-config');
+      setting.addEventListener('click',()=>openSettings(setting));
+      nav.append(heading,list);
+      if(anchor)anchor.before(nav);else root.append(nav);
+    }
+  }
+  function startHub(){
+    if(!document.body)return;
+    if(!document.getElementById('tta-sidebar-style')){
+      const style=node('style');
+      style.id='tta-sidebar-style';
+      style.textContent=`
+        .tta-nav{margin:6px 0;min-width:0}
+        .tta-nav button{font-family:inherit;text-align:left;color:inherit;cursor:pointer;border:0;background:transparent;display:flex;align-items:center;gap:.55rem;width:100%;padding:.57rem .8rem;line-height:1.4}
+        .tta-nav .tta-head{color:var(--text-primary,inherit);font-size:.91rem;font-weight:700}
+        .tta-nav .tta-head i:first-child{color:var(--accent,#f68c39)}
+        .tta-nav .tta-head i:last-child{margin-inline-start:auto;font-size:.72em}
+        .tta-nav .tta-sub[hidden]{display:none!important}
+        .tta-nav .tta-sub button{font-size:.85rem;padding-left:1.35rem;border-radius:7px}
+        .tta-nav button:hover,.tta-nav button:focus-visible{background:color-mix(in srgb,currentColor 9%,transparent)}
+        .sidebar-collapsed .tta-nav span,.sidebar-collapsed .tta-nav .tta-head i:last-child{display:none}
+        .sidebar-collapsed .tta-nav button{justify-content:center;padding-inline:0}
+        dialog#tta-dialog{position:fixed;inset:0;margin:auto;padding:0;border:1px solid #46464d;border-radius:16px;background:#19191d;color:#f4f4f6;width:min(1240px,96vw);height:min(806px,93dvh);max-width:96vw;max-height:93dvh;box-sizing:border-box;overflow:hidden;box-shadow:0 20px 90px #0007}
+        dialog#tta-dialog::backdrop{background:#09090eb8}
+        html:has(dialog#tta-dialog[open]){overflow:hidden}
+      `;
+      (document.head||document.documentElement).append(style);
+    }
+    mountAssist();
+  }
+  let activeDialog=null;
+  function initHub(){
+    startHub();
+    let pending=false;
+    const watch='.sn,.sidebar,.sidebar-section-toggle,.sidebar-item,[data-section="creation"],[data-sidebar-target~="sidebar"],.tta-nav';
+    new MutationObserver(changes=>{
+      if(pending)return;
+      if(!changes.some(c=>[...c.addedNodes,...c.removedNodes].some(n=>n.nodeType===1 && (n.matches(watch)||n.querySelector(watch)))))return;
+      pending=true;requestAnimationFrame(()=>{pending=false;mountAssist();});
+    }).observe(document.documentElement,{childList:true,subtree:true});
+    for(const e of ['turbo:load','turbo:render'])document.addEventListener(e,startHub);
+    for(const e of ['turbo:before-cache','turbo:before-render'])document.addEventListener(e,()=>{
+      activeDialog?.(false);
+      document.querySelectorAll('.tta-nav').forEach(n=>n.remove());
+    });
+    window.addEventListener('pagehide',()=>activeDialog?.(false));
+    window.addEventListener('pageshow',startHub);
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initHub,{once:true});else initHub();
+
+  function openSettings(trigger){
+    if(activeDialog || document.getElementById('tta-dialog'))return;
+    const dialog=node('dialog');
+    dialog.id='tta-dialog';
+    dialog.setAttribute('aria-label','TypingTubeアシストの設定');
+    dialog.setAttribute('data-turbo-temporary','');
+    const ui=node('div');
+    ui.style.height='100%';
+    dialog.append(ui);
+    const root=ui.attachShadow({mode:'open'});
+    const style=node('style','',`
+:host{color-scheme:dark;--accent:#ff9b50;--line:#35353b;--muted:#b5b5be;--bg:#19191d;font:14px/1.5 system-ui,"Yu Gothic UI",sans-serif;letter-spacing:normal}
+*{box-sizing:border-box} [hidden]{display:none!important}
+button,select,input{font:inherit;color:inherit;accent-color:var(--accent)}
+button,select{cursor:pointer}
+button,input:not([type=checkbox],[type=range]),select{background:#29292f;border:1px solid #43434b;border-radius:7px;padding:7px 10px;min-width:0}
+button:hover:not(:disabled){background:#3c3c44}
+button:disabled,input:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+header,footer,.bar,.line,.sideButton,.switch,.value{display:flex;align-items:center;gap:10px}
+header,footer{padding:14px 20px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--line)}
+h1,h2,h3,p{margin:0}h1{font-size:1.1rem;letter-spacing:.01em} h1 span{color:var(--accent)}
+h2{font-size:1.04rem}h3{font-size:14px}
+.flex{flex:1;min-width:0}
+.small,small{display:block;color:var(--muted);font-size:12px;font-weight:400}
+.close{font-size:22px;border:none;background:none;padding:0 7px}
+.body{display:grid;grid-template-columns:184px minmax(315px,1.08fr) minmax(305px,1fr);min-height:0}
+nav,.fields,.sample{min-height:0;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+nav{padding:16px 10px;border-right:1px solid var(--line);background:#161619}
+nav input{width:100%;margin-bottom:12px}
+.sideButton{justify-content:space-between;width:100%;background:transparent;border-color:transparent;margin:3px 0;text-align:left;font-size:13px;color:#d0d0d7;padding:10px}
+.sideButton[aria-pressed=true],.seg button[aria-pressed=true]{color:#ffb37a;background:#382a22;border-color:#764420;font-weight:650}
+.sideButton small{font-size:11px;font-variant-numeric:tabular-nums}
+.fields{padding:0 19px 15px} .title{position:sticky;top:0;z-index:2;background:var(--bg);padding:16px 0 11px;border-bottom:1px solid var(--line)}
+.line{justify-content:space-between;padding:13px 1px;gap:14px;border-bottom:1px solid #313137}
+.line label{cursor:pointer;overflow-wrap:anywhere}
+.line small{margin-top:4px}
+.line[data-inactive]{color:#aaaab3}
+.switch{position:relative;flex:none}
+input[type=checkbox]{appearance:none;margin:0;cursor:pointer;background:#51515b;border:0;border-radius:20px;width:37px;height:21px;position:relative;flex:none}
+input[type=checkbox]:before{content:"";position:absolute;left:3px;top:3px;height:15px;width:15px;background:#f5f5f6;border-radius:50%}
+input[type=checkbox]:checked{background:#f88530}input[type=checkbox]:checked:before{left:19px;background:#241709}
+.value{justify-content:flex-end;flex-wrap:wrap;gap:5px}
+.value input[type=number]{width:79px;padding:5px 3px 5px 7px;text-align:right;font-variant-numeric:tabular-nums}
+.value button{padding:5px 8px;font-size:12px}
+.value select{max-width:145px}
+.sample{border-left:1px solid var(--line);padding:16px;background:#151518}
+.bar{justify-content:space-between;flex-wrap:wrap}
+.seg{display:flex;gap:5px;flex-wrap:wrap;margin:12px 0}
+.seg button{padding:5px 8px;font-size:12px}
+.screen{width:100%;min-height:180px;background:#101014;border:1px solid #38383c;border-radius:10px;overflow:hidden;padding:10px;color:#efeff2}
+.video{background:linear-gradient(130deg,#39313d,#252634 64%,#303547);aspect-ratio:16/9;display:grid;place-items:center;font-weight:700;color:#efcbc0;border-radius:5px;letter-spacing:.12em;font-size:11px}
+.video i{display:block;text-align:center;color:#ffb681;font:22px/1.55 system-ui}
+.screen .score{padding:7px;background:#212127;border:1px solid var(--line);border-radius:6px;min-width:0;overflow:hidden}
+.points{display:grid;grid-template-columns:1fr auto auto;gap:2px;align-items:center;line-height:1.55;padding:4px 0;border-bottom:1px solid #fff1;font-size:10px;font-variant-numeric:tabular-nums}
+.points span{overflow:hidden;white-space:nowrap}
+.points span:nth-child(3n){text-align:center}
+.points b{color:#ffad6d}
+.play{background:#242329;border:1px solid #ffffff1f;border-radius:5px;padding:8px;overflow:hidden;margin-top:6px}
+.play .roma,.play .kana{white-space:pre;overflow:hidden;line-height:1.5}
+.typed{color:#ff9042}.current{background:#ff9b50;color:#170d06}
+.lyric{font-size:13px;font-weight:600;overflow:hidden;white-space:nowrap;line-height:2}
+.progress{height:4px;margin-top:6px;background:#44434a;border-radius:5px;overflow:hidden}.progress b{display:block;height:100%;background:#2db4c5}
+.room{display:flex;gap:7px;align-items:flex-start;font-size:12px}.card{border:1px solid #393941;background:#212126;border-radius:6px;padding:9px;min-width:0;overflow-wrap:anywhere}
+.msg{padding:8px 0;border-bottom:1px solid #ffffff14;overflow-wrap:anywhere}
+.user{font-weight:700;border-radius:12px;display:inline-block;padding:0 4px}
+.pill{color:#ffb77c;border-radius:5px;background:#4a301f;display:inline-block;padding:3px 7px;margin:2px 3px 2px 0;font-size:12px}
+.sample p{margin:10px 0}
+.sample input[type=range]{width:100%;margin:9px 0}
+footer{border-top:1px solid var(--line);background:#1c1c21}
+.primary,.primary:hover:not(:disabled){color:#221306;background:#ff9b50;border-color:#ff9b50;font-weight:700}
+.status{font-size:12px;color:#ffbe86}
+@media(max-width:1000px){.body{grid-template-columns:162px minmax(0,1fr)}nav{grid-row:1/3}.sample{grid-column:2;border-top:1px solid var(--line);max-height:36dvh}.fields{min-height:23dvh}.body{grid-template-rows:1fr auto}}
+@media(max-width:680px){.body{display:flex;flex-direction:column;overflow:auto}.fields,.sample{overflow:visible;min-height:auto;max-height:none}.sample{order:1}.fields{order:2}.screen{max-width:440px;margin:auto}nav{display:flex;min-height:52px;gap:6px;align-items:center;padding:6px;overflow-x:auto}nav input{max-width:140px;flex:none;margin:0}.sideButton{width:auto;flex:none;padding:6px}header,footer{padding:9px 12px;gap:6px}header h1{font-size:14px}header .switch{font-size:12px}footer .status{flex-basis:100%}.title{position:static}.line{flex-wrap:wrap}.sample{padding:10px 14px}}
+`);
+    const wrap=node('div','wrap');
+    root.append(style,wrap);
+    const {fields,groups}=TTA;
+    const initial=TTA.snapshot(),draft={...initial};
+    let category=groups[0],pane='battle',scene='通常',progress=37,timer=0;
+    const refs=new Map(),links=new Map();
+    const search=node('input');search.type='search';search.placeholder='設定を検索';search.setAttribute('aria-label',search.placeholder);
+    const nav=node('nav'),body=node('div','body'),header=node('header'),footer=node('footer'),content=node('div','fields'),sample=node('aside','sample');
+    const title=node('h1','flex','TypingTubeアシスト ');
+    title.append(node('span','','設定'));
+    const master=node('label','switch','機能を使う'),power=node('input');
+    power.type='checkbox';power.setAttribute('role','switch');master.append(power);
+    const close=btn('×',()=>dismiss(),'close');close.setAttribute('aria-label','閉じる');
+    header.append(title,master,close);
+    nav.append(search);
+    const info=node('div','flex status');info.setAttribute('role','status');
+    const defaults=btn('初期値に戻す',()=>{
+      if(!confirm('表示と機能の設定を初期値に戻しますか？ 保存するまで反映されません。登録曲やユーザー一覧は残ります。'))return;
+      for(const f of fields.values())draft[f.key]=f.initial;
+      draw();
+    });
+    const later=btn('保存して閉じる',()=>commit(false));
+    const now=btn('保存して再読み込み',()=>commit(true),'primary');
+    footer.append(defaults,info,later,now);
+    body.append(nav,content,sample);wrap.append(header,body,footer);
+    function dirty(){return [...fields.keys()].some(key=>initial[key]!==draft[key]);}
+    function dispose(restore=true){
+      clearInterval(timer);
+      if(!dialog.isConnected)return;
+      activeDialog=null;
+      if(dialog.open)dialog.close();
+      dialog.remove();
+      if(restore && trigger.isConnected)trigger.focus({preventScroll:true});
+    }
+    function dismiss(){if(!dirty() || confirm('変更を保存せずに閉じますか？'))dispose();}
+    function commit(reload){
+      for(const [key,ref] of refs){
+        if(!ref.disabled && ref.checkValidity && !ref.checkValidity()){
+          ref.reportValidity();return;
+        }
+      }
+      try{TTA.save(initial,draft);}
+      catch{info.textContent='保存できませんでした。もう一度お試しください。';return;}
+      dispose();
+      if(reload)location.reload();
+    }
+    const matches=(s,q)=>s.normalize('NFKC').toLowerCase().includes(q);
+    function draw(){
+      const q=search.value.trim().normalize('NFKC').toLowerCase();
+      const oldContent=content.scrollTop;
+      refs.clear();content.replaceChildren();
+      for(const g of groups){
+        if(!q && g!==category)continue;
+        const rows=g.rows.filter(r=>!q||matches([r.label,r.hint,g.name,...(r.choices||[])].join(' '),q));
+        if(!rows.length)continue;
+        const section=node('section');
+        section.append(node('h2','title',g.name));
+        for(const r of rows){
+          const row=node('div','line'),area=node('div','flex'),label=node('label','',r.label);
+          const field=node(r.type==='select'?'select':'input');
+          field.id='tta-'+r.key;field.dataset.option=r.key;label.htmlFor=field.id;area.append(label);
+          if(r.hint)area.append(node('small','',r.hint));
+          const controls=node('div','value');
+          if(r.type==='switch'){
+            field.type='checkbox';field.setAttribute('role','switch');field.checked=draft[r.key];
+          }else if(r.type==='select'){
+            for(const v of r.choices)field.append(new Option(v,v));field.value=draft[r.key];
+          }else{
+            field.type='number';field.min=r.min;field.max=r.max;field.step=r.step;
+            field.required=r.initial!==null;field.placeholder='標準';field.value=draft[r.key]??'';
+            field.title=r.min+' ～ '+r.max+r.unit+(r.initial===null?'（空欄で標準）':'');
+          }
+          controls.append(field);
+          if(r.unit)controls.append(node('small','',r.unit));
+          if(r.initial===null)controls.append(btn('標準',()=>{field.value='';edit();}));
+          if(r.tone)controls.append(btn('試聴',()=>TTA.previewTone?.(r.tone,draft[r.key]),'audition'));
+          function edit(){
+            if(r.type==='number' && field.checkValidity && !field.checkValidity()){
+              info.textContent=r.label+'：'+field.title;return;
+            }
+            draft[r.key]=r.type==='switch'?field.checked:r.type==='number'?field.value===''?null:Number(field.value):field.value;
+            if(q && pane!==g.view){pane=g.view;renderSample();}
+            sync();
+          }
+          field.addEventListener(r.type==='number'?'input':'change',edit);
+          if(r.type==='number')field.addEventListener('blur',()=>{
+            if(field.checkValidity && !field.checkValidity()){field.value=draft[r.key]??'';sync();}
+          });
+          row.append(area,controls);refs.set(r.key,field);section.append(row);
+        }
+        content.append(section);
+      }
+      if(!content.firstChild)content.append(node('p','title','一致する設定はありません。'));
+      content.scrollTop=q?0:oldContent;
+      sync();
+    }
+    function available(f){
+      if(!draft.enabled)return false;
+      if(f.key==='auto' && !draft.random)return false;
+      return !f.requires || draft[f.requires] && available(fields.get(f.requires));
+    }
+    function sync(){
+      power.checked=draft.enabled;
+      for(const [key,field] of refs){
+        const r=fields.get(key),inactive=!available(r);
+        const row=field.closest('.line');
+        field.disabled=inactive;row.toggleAttribute('data-inactive',inactive);
+        for(const b of row.querySelectorAll('button'))b.disabled=inactive || (b.classList.contains('audition')&&!draft[key]);
+        const dependency=r.key==='auto' && !draft.random?'random':r.requires;
+        row.title=inactive && dependency && draft.enabled?'「'+fields.get(dependency).label+'」をオンにしてください':'';
+      }
+      for(const [g,link] of links){
+        const rows=g.rows.filter(r=>r.type==='switch');
+        link.querySelector('small').textContent=rows.filter(r=>draft[r.key]&&available(r)).length+'/'+rows.length;
+        link.setAttribute('aria-pressed',String(!search.value.trim() && category===g));
+      }
+      info.textContent=!draft.enabled?'全機能を停止します。設定の入口とデータは残ります。':dirty()?'変更あり ・ 再読み込み後に反映':'設定の変更は保存後の再読み込みで反映されます。';
+      paint();
+    }
+    for(const g of groups){
+      const link=btn(g.name,()=>{category=g;search.value='';pane=g.view;renderSample();draw();content.scrollTop=0;},'sideButton');
+      link.append(node('small'));links.set(g,link);nav.append(link);
+    }
+    power.addEventListener('change',()=>{draft.enabled=power.checked;sync();});
+    search.addEventListener('input',draw);
+    dialog.addEventListener('cancel',e=>{e.preventDefault();dismiss();});
+    dialog.addEventListener('close',()=>dispose());
+    for(const e of ['keydown','keyup','keypress'])dialog.addEventListener(e,event=>event.stopPropagation());
+    dialog.addEventListener('click',e=>{if(e.target!==dialog)return;const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dismiss();});
+
+    const screen=node('div','screen'),text=node('p','small'),controls=node('div','seg');
+    let mode='ローマ字',slider;
+    function renderSample(){
+      clearInterval(timer);timer=0;
+      const tabs=node('div','seg');
+      for(const [key,name] of [['battle','対戦'],['lobby','ロビー'],['playlist','選曲'],['other','検索・ライブ']]){
+        const tab=btn(name,()=>{pane=key;renderSample();paint();});
+        tab.setAttribute('aria-pressed',String(key===pane));tabs.append(tab);
+      }
+      sample.replaceChildren(node('h3','','プレビュー'),tabs);
+      if(pane==='battle'){
+        controls.replaceChildren();
+        for(const name of ['通常','長い行','かなのみ','空白・間奏']){
+          const b=btn(name,()=>{scene=name;paint();});
+          controls.append(b);
+        }
+        sample.append(controls);
+      }
+      sample.append(screen);
+      if(pane==='battle'){
+        slider=node('input');slider.type='range';slider.min=0;slider.max=100;slider.value=progress;slider.setAttribute('aria-label','打鍵位置');
+        slider.addEventListener('input',()=>{progress=Number(slider.value);paint();});
+        const line=node('div','bar'),run=btn('自動再生',()=>{
+          if(timer){clearInterval(timer);timer=0;run.textContent='自動再生';return;}
+          run.textContent='一時停止';
+          timer=setInterval(()=>{progress=(progress+2)%102;slider.value=progress;paint();},120);
+        });
+        const toggle=btn(mode+'表示',()=>{mode=mode==='ローマ字'?'かな':'ローマ字';toggle.textContent=mode+'表示';paint();});
+        line.append(run,toggle);sample.append(slider,line);
+      }
+      sample.append(text,node('p','small','サンプル表示です。ルーム作成・曲の提案・購入・スコア送信は行いません。'));
+    }
+    function paint(){
+      const p=draft,on=k=>p.enabled&&p[k];
+      const card=s=>node('div','card',s);
+      const pill=s=>node('span','pill',s);
+      screen.replaceChildren();
+      if(pane==='lobby'){
+        const rooms=card('ルーム一覧');
+        if(on('songPresets')||on('wordPresets'))rooms.append(node('div'),pill('プリセット'));
+        for(const v of ['夜の練習室','みんなで対戦'])rooms.append(node('div','msg',v));
+        const chat=card('全体チャット'),row=node('div',on('lobby')?'room':'');
+        if(on('lobby')){rooms.style.width=p.lobbyWidth+'%';chat.classList.add('flex');}
+        if(!on('lobby')||on('openChat')){
+          for(const [i,name,body] of [[0,'あお','よろしくお願いします！'],[1,'月子','次の曲を選びました'],[2,'サンプル','ブロック対象の発言']]){
+            if(i===2 && on('block'))continue;
+            const msg=node('div','msg'),user=node('span','user',name+(!i&&on('nick')?'/あおさん':'')+(!i&&on('star')?'★':''));
+            if(on('color')){user.style.background=['#b8efd6','#f6c6e1','#c9daf8'][i];user.style.color='#222';}
+            if(on('tooltip'))user.title=name+'　ID: '+(100+i);
+            if(on('lobby')&&on('chatGrid')){msg.style.fontSize=p.chatSize+'px';msg.style.lineHeight='1.55';}
+            msg.append(user,' : '+body+' ',node('span','','18:03'+(on('kebab')?' ⋮':'')));
+            if(!i&&!on('hideReactions'))msg.append(pill('♥ 2'));
+            chat.append(msg);
+          }
+          chat.append(node('div','small','メッセージを入力… '+(on('lists')?' … ':'')+' 送信'));
+        }else chat.append(node('div','small','折りたたみ中'));
+        row.append(rooms,chat);screen.append(row);
+        text.textContent=on('lobby')?'ルーム一覧 '+p.lobbyWidth+'% ・ 右側に全体チャット':'標準の配置を使用';
+      }else if(pane==='playlist'){
+        screen.append(pill('曲を検索'),pill('あとでプレイ'));
+        if(on('roomList')){
+          screen.append(pill('拡張プレイリスト'));
+          const tabs=card('選択'+(p.listSearch?'　検索':'')+(p.importList||p.addId||p.backup||p.restore?'　その他':''));
+          if(p.random && p.randomOpen){
+            const box=card('曲数  '+p.count+' 曲');
+            if(p.propose)box.append(pill(p.auto?'自動で提案':'選曲のみ'));
+            if(p.history)box.append(node('small','','直近の提案から '+p.gap+' 曲を除外'));
+            if(p.drawn)box.append(node('small','','選曲結果　夜風のメロディー'));
+            tabs.append(box);
+          }else if(p.random)tabs.append(pill('選曲ツールを開く'));
+          tabs.append(node('p','','▸  J-pop  /  ボカロ'));
+          if(p.localFilter)tabs.append(node('small','','この場所の曲を絞り込む'));
+          const song=card((p.thumb?'🎵  ':'')+'夜風のメロディー');
+          if(p.meta)song.append(node('small','','Lv.5　3:12　35行　1,250打鍵'));
+          if(p.propose)song.append(pill('提案'));
+          if(p.view)song.append(pill('閲覧 ▾'));
+          if(p.picker)song.append(pill('フォルダ ▾'));if(p.removeSong)song.append(pill('削除'));
+          tabs.append(song);screen.append(tabs);
+        }
+        text.textContent=on('roomList')?'自動検索 '+(p.listSearch && p.autoSearch?p.delay+'ms':'OFF')+' ・ '+(p.wide?'最大 '+p.listWidth+'px':'標準幅'):'ルームの拡張タブは非表示';
+      }else if(pane==='other'){
+        if(on('rank'))screen.append(card('ランキングから曲ID検索　⚙'),node('p','small','最大 '+p.results+'件'+(p.rankDates?' ・ 更新日時あり':'')));
+        screen.append(card('人気ランキング　Lv.5'),node('p','small',on('monthly')?'2ページ目も Lv.5':'標準のページ移動'));
+        const live=card('リアクション');
+        live.append(node('div'),pill('♪　200 Beat'));
+        if(on('bulk'))live.append(pill('数量 1  /  上限 '+p.bulkMax));
+        if(on('prebuy'))live.append(pill('まとめて事前購入'));
+        screen.append(live);text.textContent='表示される追加項目を確認できます。';
+      }else{
+        for(const b of controls.children)b.setAttribute('aria-pressed',String(b.textContent===scene));
+        const wide=on('sideLayout'),zoom=wide?p.scale/100:1;
+        const width=Math.max(220,screen.clientWidth-22||380);
+        const gap=wide?p.boardGap/3:0;
+        const videoWidth=wide?Math.min(width-p.boardMin*.29-gap,width*.55*zoom):width*.83;
+        const vw=Math.max(94,videoWidth),vh=vw*9/16;
+        const video=node('div','video');video.style.width=vw+'px';
+        const track=node('div','','SAMPLE');track.prepend(node('i','','▶'));video.append(track);
+        const board=node('div','score');
+        for(const [i,name,pts,miss,combo] of [[1,'自分','98.6',0,153],[2,'あお','96.2',3,89],[3,'月子','90.5',12,6]]){
+          const row=node('div','points');
+          row.style.gridTemplateColumns='minmax(0,1fr) auto '+(on('alignScore')?p.countWidth*.74+'em':'auto');
+          const err=node('span','',String(miss));
+          if(!on('alignScore'))err.style.textAlign='right';
+          row.append(node('span','',name),node('b','',(i===1 && on('alignCheer')?'♥ ':'')+pts),err,node('span','','打鍵'),node('span','','連続'),node('span','',String(combo)));
+          board.append(row);
+        }
+        screen.style.position='relative';
+        if(wide){Object.assign(board.style,{position:'absolute',top:'10px',left:(vw+gap+10)+'px',right:'10px'});if(!on('fitBoard'))board.style.bottom='10px';}
+        if(on('fitBoard'))board.style.height=vh+'px';
+        screen.append(video);
+        const blank=scene==='空白・間奏',long=scene==='長い行',showGhost=on('previous') || category.id==='replay' && on('soloReplay') && (p.mine||p.rankReplay);
+        const baseRoma=blank?'':long?'nagaimoziretsudemoasitahetohashiridasou':'bokuramata';
+        const kana=blank?'':long?'ながいもじれつでもあしたへとはしりだそう':'ぼくらまた';
+        const lyric=blank||scene==='かなのみ'?'':long?'長い文字列でも明日へと走り出そう':'僕らまた';
+        const typeLine=(value,isRoma,index)=>{
+          const row=node('div',isRoma?'roma':'kana');
+          const a=Math.floor(value.length*index/100);
+          row.style.fontSize=(isRoma&&on('customFont')&&p.fontSize!==null?p.fontSize:isRoma?18:15)*(.8*zoom)+'px';
+          if(isRoma && on('customFont')){
+            if(p.fontName!=='TypingTube標準')row.style.fontFamily='"'+p.fontName+'",monospace';
+            if(p.spacing!==null)row.style.letterSpacing=p.spacing*zoom*.8+'px';
+            if(p.upper)row.style.textTransform='uppercase';
+            row.style.fontVariantLigatures='none';
+          }
+          if(!on('noWrap')&&!on('stable')&&!on('expandLines')){row.style.whiteSpace='normal';row.style.overflowWrap='anywhere';}
+          if(on('stable'))row.style.minHeight='1.5em';
+          row.append(node('span','typed',value.slice(0,a)),!on('join')&&a>0?' ':'',node('span','current',value.slice(a,a+1)),value.slice(a+1));
+          return row;
+        };
+        function player(ghost){
+          const box=node('div','play'),at=ghost?Math.min(100,progress+14):progress;
+          box.style.width=vw+'px';
+          if(ghost){
+            box.append(node('small','',on('previous')?'前回の自分　98.13':'リプレイ　98.13'));
+            if(on('ghostScore'))box.append(node('small','','相手 84.23　あなた 85.40　差 +1.17'));
+            if(on('ghostEnd')&&progress===100)box.append(pill('リプレイ対戦結果　差 +1.17'));
+          }
+          const roma=typeLine(baseRoma,true,at),guide=typeLine(kana,false,at);
+          const rows=mode==='ローマ字'?[roma,guide]:[guide,roma];
+          box.append(...(ghost&&!on('ghostSub')?rows.slice(0,1):rows));
+          if(!ghost){
+            const k=node('div','lyric',lyric);if(on('stable'))k.style.minHeight='2em';
+            box.append(k,node('small','',blank?'スペースキーでスキップ':'NEXT　8.7打/秒'));
+            const bar=node('div','progress'),fill=node('b');fill.style.width=progress+'%';bar.append(fill);box.append(bar);
+          }
+          if(ghost&&on('flash')&&progress>=55&&progress<65)box.style.background='rgba(245,80,65,'+p.flashOpacity/100+')';
+          screen.append(box);
+          return {box,roma,guide};
+        }
+        const players=[];if(showGhost)players.push(player(true));players.push(player(false));
+        const room=wide&&!on('fitBoard')?vw:width;
+        const extent=on('expandLines')?Math.min(room,Math.max(vw,...players.flatMap(r=>[r.roma,r.guide].map(n=>n.scrollWidth>n.clientWidth?n.scrollWidth+20:0)))):vw;
+        for(const r of players){
+          r.box.style.width=extent+'px';
+          if(!on('expandLines'))for(const n of [r.roma,r.guide])n.scrollLeft=Math.max(0,n.querySelector('.typed').offsetWidth-n.clientWidth/3);
+        }
+        if(!wide)board.style.marginTop='6px';
+        screen.append(board);
+        text.textContent='縮小見本 ・ '+Math.round(zoom*100)+'%'+(on('stable')?' ・ 高さ固定':'')+(on('expandLines')?' ・ 自動拡張':'')+(showGhost?' ・ リプレイあり':'');
+      }
+    }
+    activeDialog=dispose;
+    document.body.append(dialog);dialog.showModal();
+    renderSample();draw();
+    const resize=typeof ResizeObserver==='function'?new ResizeObserver(()=>{if(dialog.open&&pane==='battle'&&screen.clientWidth!==measured){measured=screen.clientWidth;paint();}}):null;
+    let measured=screen.clientWidth;
+    resize?.observe(screen);
+    dialog.addEventListener('close',()=>resize?.disconnect(),{once:true});
+    search.focus({preventScroll:true});
+  }
+  if(!opt.enabled){
+    let audio,resuming;
+  function unlock(){
+    try{
+      const Audio=window.AudioContext || window.webkitAudioContext;
+      if(!Audio)return;
+      if(!audio || audio.state==='closed')audio=new Audio();
+      if(audio.state==='suspended' && !resuming){
+        resuming=audio.resume().catch(()=>{}).finally(()=>{resuming=null;});
+      }
+    }catch{}
+  }
+  function tone(key,preview=false,amount) {
+    const volume=amount;
+    if(!volume)return;
+    unlock();
+    if(!audio || audio.state!=='running'){
+      if(preview && resuming)resuming.then(()=>{if(audio.state==='running')tone(key,true,volume);});
+      return;
+    }
+    const start=audio.currentTime+.004;
+    const notes=key==='line'?[[880,0,.055]]:[[659.25,0,.085],[987.77,.088,.145]];
+    for(const [hz,delay,len] of notes){
+      const at=start+delay;
+      const osc=audio.createOscillator(),gain=audio.createGain();
+      osc.type='sine';
+      osc.frequency.setValueAtTime(hz,at);
+      gain.gain.setValueAtTime(0,at);
+      gain.gain.linearRampToValueAtTime(.28*(volume/100)**1.5,at+.005);
+      gain.gain.exponentialRampToValueAtTime(.0001,at+len);
+      osc.connect(gain);gain.connect(audio.destination);
+      osc.onended=()=>{osc.disconnect();gain.disconnect();};
+      osc.start(at);osc.stop(at+len+.005);
+    }
+  }
+    TTA.previewTone=(key,amount)=>tone(key,true,amount);
+    return;
+  }
+
+(() => {
+  'use strict';
+  if(!opt.notice)return;
   const TT_RELEASE = {
     version: '8.2.4',
     updatedAt: '2026y/12m/16d 16:30',
     changes: [
-      '拡張機能で実装させる機能を実行するかをすべて設定タブから変更できるようにしました。',
-      '8.2.4の更新内容',
-      '対戦・観戦時のスコアボードを動画の高さに合わせ、ミス数とコンボ数の位置をそろえました。',
-      '対戦中の長いラインでは、動画の幅から画面右端までプレイ枠が必要な分だけ広がります。',
-      '空白行やスキップ案内によってプレイ枠の高さが変わらないようにしました。',
-      'ルーム設定に「一人のときにルームを維持」を追加しました。オンにするとホスト一人で待機中のみ、離席中も在席として通知します（初期設定はオフ）。',
-      '設定 → その他 → オンライン対戦で、左右の配置、スコアボードの高さを動画に合わせる機能、長いラインの自動拡張を個別にオン・オフできます（初期設定はすべてオン）。',
-      '8.2.3の更新内容',
-      'ライン音の出力調整しました。設定 → 入力 → 効果音で音量を調整できます（0%でオフ）。かな表示・ローマ字表示の練習にも対応',
-      '標準リプレイで打鍵音・ライン音を使う設定を追加しました。対戦相手のリプレイは常に無音です。',
-      '対戦時は動画とプレイ枠の幅をそろえ、右側にスコアボードを表示します。設定 → その他で倍率を変更できます。',
-      '応援の表示をスコア左にまとめ、更新案内を画面中央に移動しました。',
-      '8.2.2の更新内容',
-      '過去ランキングの検索欄が表示されない不具合を修正',
-      '対戦時のプレイウィンドウ・前回の自分・進行状況バーを広げ、長い行を折り返さず表示します。',
-      'メニューバーから対戦時でなくとも拡張プレイリストを編集できます。×で元のページに戻れます。',
-      '標準リプレイの歌詞でルビと文字色を反映します。',
-      '設定 → 入力 → 効果音に、練習・対戦用のライン開始音と最終ライン終了音を追加しました。音量調整・試聴ができます（初期設定はオフ）。',
+      'メニューバーの「TypingTubeアシスト」から、プレイリスト編集と設定を開けます。対戦ルームを作らずに、見た目や効果音を試せます。',
+      '設定項目を細かくしました。また、プレビューを追加しました。'
     ]
   };
   if(window.top!==window || document.__ttReleaseInstalled)return;
@@ -479,6 +1157,7 @@
   }
 
   function mount() {
+    if(!opt.nativeOptions)return;
     for (const [pane, ui] of options) {
       if (!pane.isConnected || !pane.matches(tabPane)) { ui.host.remove(); options.delete(pane); }
     }
@@ -623,6 +1302,7 @@
 })();
 
 ((startRank) => {
+  if(!opt.rank)return;
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',startRank,{once:true});
   else startRank();
 })(function startRankSearch(){
@@ -638,7 +1318,7 @@ const CHOICE_KEY='tt-cloud-rank-choice-v080';
 const CATALOG_KEY='tt-cloud-rank-catalog-v080';
 const DATE_KEY='tt-cloud-rank-dates-v080';
 const CACHE_TTL=60*60*1000;
-const MAX_RESULTS=100;
+const MAX_RESULTS=opt.results;
 const FILE_PATTERN=/^typingtube_rankings_v(\d+)\.bin$/;
 
 let rows=[],anchor=null,open=false,settingsOpen=false;
@@ -1177,6 +1857,7 @@ async function fileCommitDates(file,source) {
 }
 
 function hydrateDates() {
+  if(!opt.rankDates)return;
   if(datesPromise)return datesPromise;
 
   const identity=catalogIdentity;
@@ -1481,6 +2162,7 @@ void(async()=>{
 })(function startTypingTubeAssist() {
 (() => {
   'use strict';
+  if(!opt.editor && !opt.roomList && !opt.laterList && !opt.detail && !opt.order)return;
   if (window.top !== window || document.documentElement.hasAttribute('data-tt-extended-playlist')) return;
   document.documentElement.setAttribute('data-tt-extended-playlist', '8.2.4');
 
@@ -1493,7 +2175,7 @@ void(async()=>{
   const ROOM_ORDER_KEY = 'tt-battle-room-panel-order-v1';
   const HISTORY_MAX = 1000;
   const GAP_DEFAULT = 10;
-  const SEARCH_DELAY = 400;
+  const SEARCH_DELAY = opt.delay;
   const MODAL = '[data-battle-room-target~="songSearchModal"]';
   const TARGET = name => `[data-battle-room-target~="${name}"]`;
   const ROOM_CONTROLLER = '[data-controller~="battle-room"]';
@@ -1513,7 +2195,7 @@ void(async()=>{
   const DETAIL_ADD = '[data-play-later-movie-id-param]';
   const DETAIL_CTA = '[data-movie-detail-target~="ctaSection"]';
   const ROOT = '';
-  const VIEWS = [['browse', '選択'], ['search', '検索'], ['more', 'その他']];
+  const VIEWS = [['browse', '選択'], ...(opt.listSearch?[['search', '検索']]:[]), ...(opt.importList||opt.addId||opt.backup||opt.restore?[['more', 'その他']]:[])];
   const mounted = new Map();
   const roomLayouts = new Map();
   let serial = 0;
@@ -1537,7 +2219,7 @@ void(async()=>{
     .room-content .tt-room-move:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
     .room-content .tt-room-move:disabled { opacity: .32; cursor: default; }
     .tt-pl-modal[data-tt-pl-room-open] :is([data-battle-room-target~="songSearchPane"], [data-battle-room-target~="songSearchStatus"], [data-battle-room-target~="songSearchResults"], .room-search-status, .room-search-results) { display: none !important; }
-    .tv-modal-content[data-tt-pl-wide] { box-sizing: border-box; width: min(1200px, calc(100vw - 24px)) !important; max-width: 100% !important; min-width: 0; }
+    .tv-modal-content[data-tt-pl-wide] { box-sizing: border-box; width: min(${opt.listWidth}px, calc(100vw - 24px)) !important; max-width: 100% !important; min-width: 0; }
     .tv-modal-content[data-tt-pl-wide] .tv-modal-body { min-width: 0; }
     .tv-modal-content[data-tt-pl-wide]:is([data-tt-pl-room-open], [data-tt-pl-room-open] *) { display: flex; flex-direction: column; max-height: calc(100vh - 24px) !important; max-height: calc(100dvh - 24px) !important; overflow: hidden; }
     .tv-modal-content[data-tt-pl-wide]:is([data-tt-pl-room-open], [data-tt-pl-room-open] *) > .tv-modal-header { flex: none; }
@@ -1562,7 +2244,7 @@ void(async()=>{
     .tt-pl-tab[aria-pressed="true"], .tt-pl-nav .tt-pl-btn[aria-pressed="true"] { font-weight: 700; }
     .tt-pl-panel { --tt-pl-line: color-mix(in srgb, currentColor 22%, transparent); --tt-pl-fill: color-mix(in srgb, currentColor 7%, transparent); display: grid; grid-template-columns: minmax(0, 1fr); gap: .65rem; min-width: 0; }
     .tt-pl-panel[hidden], .tt-pl-panel [hidden] { display: none !important; }
-    .tt-pl-panel .tt-pl-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .25rem; padding: .2rem; border-radius: .5rem; background: var(--tt-pl-fill); }
+    .tt-pl-panel .tt-pl-tabs { display: grid; grid-template-columns: repeat(${VIEWS.length}, minmax(0, 1fr)); gap: .25rem; padding: .2rem; border-radius: .5rem; background: var(--tt-pl-fill); }
     .tt-pl-panel .tt-pl-tabs .tt-pl-btn { border-color: transparent; min-width: 0; padding-inline: .25rem; }
     .tt-pl-panel .tt-pl-tabs .tt-pl-btn[aria-selected="true"] { border-color: var(--tt-pl-line); background: var(--tt-pl-fill); box-shadow: inset 0 -2px #dc7935; font-weight: 700; }
     .tt-pl-standard .tt-pl-panel, .tt-pl-detail .tt-pl-panel { padding: .6rem; }
@@ -1840,6 +2522,7 @@ void(async()=>{
   }
 
   function recentProposalIds() {
+    if(!opt.history)return new Set();
     return new Set(proposalGap > 0 ? proposalHistory.slice(-proposalGap).map(song => song.id) : []);
   }
 
@@ -1887,11 +2570,13 @@ void(async()=>{
   }
 
   function tabPreferences() {
+    if(!opt.tabs)return {};
     const stored = GM_getValue(TABS_KEY, {});
     return stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
   }
 
   function rememberTab(kind, area, value) {
+    if(!opt.tabs)return;
     const saved = tabPreferences();
     const key = `${kind}:${area}`;
     if (saved[key] !== value) GM_setValue(TABS_KEY, { ...saved, [key]: value });
@@ -2091,7 +2776,7 @@ void(async()=>{
       });
       if (folder) choices.append(choose(folder.id, 'このフォルダに登録'));
       for (const child of children(db, here)) choices.append(folderRow(child, open, choose(child.id, child.name)));
-      if (!db.folders.length) choices.append(el('p', 'tt-pl-note', 'フォルダは「選択」タブの「新規フォルダ」から作成可能です'));
+      if (opt.folderEdit && !db.folders.length) choices.append(el('p', 'tt-pl-note', 'フォルダは「選択」タブの「新規フォルダ」から作成可能です'));
       const controls = el('div', 'tt-pl-toolbar');
       const save = button(saved ? '登録先を保存' : 'この譜面を保存', act(ctx, async () => {
         if (state.saving) return;
@@ -2401,6 +3086,7 @@ void(async()=>{
   }
 
   async function proposeSong(ctx, song, batch) {
+    if(!opt.propose)return false;
     const proposed = batch?.proposed ?? ctx.proposedInWindow;
     if ((ctx.randomBatch && ctx.randomBatch !== batch) || ctx.proposals.has(song.id) ||
         (batch ? recentProposals.has(song.id) : proposed.has(song.id))) return false;
@@ -2450,7 +3136,7 @@ void(async()=>{
   function songCard(song, preview = false) {
     const row = el('div', 'room-search-result-row');
     const fallbackThumb = song.video_id ? `https://i.ytimg.com/vi/${song.video_id}/mqdefault.jpg` : '';
-    if (song.thumbnail_url || fallbackThumb) {
+    if (opt.thumb && (song.thumbnail_url || fallbackThumb)) {
       const thumb = el('div', 'room-search-result-thumb');
       const img = el('img');
       img.alt = '';
@@ -2465,7 +3151,7 @@ void(async()=>{
       img.src = song.thumbnail_url || fallbackThumb;
       thumb.append(img);
       row.append(thumb);
-    } else if (preview) row.append(emptyThumbnail());
+    } else if (preview && opt.thumb) row.append(emptyThumbnail());
     function emptyThumbnail() {
       const icon = el('span', 'tt-pl-thumb-empty', '♪');
       icon.setAttribute('aria-hidden', 'true');
@@ -2492,7 +3178,7 @@ void(async()=>{
     if (song.type_per_min !== null) meta.append(el('span', '', `${Math.round(song.type_per_min)}打/分`));
     if (song.play_count !== null) meta.append(el('span', '', `${song.play_count.toLocaleString('ja-JP')}回プレイ`));
     meta.append(el('span', '', `#${song.id}`));
-    info.append(meta);
+    if(opt.meta)info.append(meta);
     const actions = el('div', 'tt-pl-toolbar tt-pl-song-actions');
     const view = el('select', 'tt-pl-btn tt-pl-select tt-pl-view-select');
     view.setAttribute('aria-label', `「${song.title}」の閲覧先`);
@@ -2509,7 +3195,7 @@ void(async()=>{
       view.value = '';
       if (path && options.some(([value]) => value === path)) window.open(`https://typing-tube.net${path}`, '_blank', 'noopener');
     });
-    actions.append(view);
+    if(opt.view)actions.append(view);
     row.append(info, actions);
     return { row, info, actions };
   }
@@ -2553,6 +3239,7 @@ void(async()=>{
   }
 
   function attachSongPicker(ctx, actions, song, db, kind, saved) {
+    if(!opt.picker)return;
     const popupId = `${ctx.uid}-picker-${song.id}`;
     const trigger = iconButton(`「${song.title}」の登録先`, el('span', '', '📁'), () => {
       if (activePicker?.trigger === trigger) { closePicker(ctx); return; }
@@ -2595,9 +3282,9 @@ void(async()=>{
 
   function songRow(ctx, song, db) {
     const { row, actions } = songCard(song);
-    if (ctx.roomId) actions.prepend(proposalButton(ctx, song));
+    if (opt.propose && ctx.roomId) actions.prepend(proposalButton(ctx, song));
     attachSongPicker(ctx, actions, song, db, 'browse', song);
-    actions.append(iconButton(`「${song.title}」を拡張プレイリストから削除`, el('i', 'bi bi-trash'), act(ctx, async () => {
+    if(opt.removeSong)actions.append(iconButton(`「${song.title}」を拡張プレイリストから削除`, el('i', 'bi bi-trash'), act(ctx, async () => {
       if (!window.confirm(`「${song.title}」を拡張プレイリストとすべての登録先から削除しますか？`)) return;
       await change(current => { current.songs = current.songs.filter(s => s.id !== song.id); });
       say(ctx, '削除されました。');
@@ -2637,7 +3324,7 @@ void(async()=>{
     ctx.remote?.request.abort();
     ctx.remote = null;
     say(ctx, '');
-    if (value) ui.timer = setTimeout(act(ctx, () => runSearch(ctx)), SEARCH_DELAY);
+    if (opt.autoSearch && value) ui.timer = setTimeout(act(ctx, () => runSearch(ctx)), SEARCH_DELAY);
     redraw(ctx);
   }
 
@@ -2712,9 +3399,10 @@ void(async()=>{
     if (ui.bar.parentElement !== ctx.content) ctx.content.replaceChildren(ui.bar, ui.destination, ui.status, ui.list);
     const dest = ctx.folder;
     ui.destination.textContent = `登録先：${dest ? pathOf(db, dest) : '未分類'}。📁から別の場所も選べます。`;
+    if(!opt.picker)ui.destination.textContent=ui.destination.textContent.split('。')[0];
     const { label, movies, error, loading } = ctx.remote || {};
     ui.status.textContent = ui.timer !== null ? 'ワード入力後、検索します…' : !movies ?
-      '曲名や譜面IDを入力の入力後、自動で検索します。' : loading ? '検索中…' : error || `「${label}」の検索結果：${movies.length}件`;
+      (opt.autoSearch?'曲名や譜面IDを入力の入力後、自動で検索します。':'曲名・IDを入力し、Enter または「曲を検索」を押してください。') : loading ? '検索中…' : error || `「${label}」の検索結果：${movies.length}件`;
     ui.list.replaceChildren();
     ui.list.hidden = !movies?.length || loading || !!error;
     if (ui.list.hidden) return;
@@ -2722,7 +3410,7 @@ void(async()=>{
     for (const song of movies) {
       const { row, actions } = songCard(song);
       const saved = savedSongs.get(song.id);
-      if (ctx.roomId) actions.prepend(proposalButton(ctx, song));
+      if (opt.propose && ctx.roomId) actions.prepend(proposalButton(ctx, song));
       const registered = !!saved && (!dest || saved.folders.includes(dest));
       const register = button(registered ? '登録済み' : '登録', registered ? null : act(ctx, async () => {
         await change(current => { storeSong(current, song, dest); });
@@ -2904,8 +3592,8 @@ void(async()=>{
       const n = randomSongCount(number.value);
       if (n === null) throw new Error('曲数には自然数を入力してください。');
       rememberRandomSetting('count', n);
-      setGap(gap.value);
-      const send = ctx.roomId && state.auto;
+      if(opt.history)setGap(gap.value);
+      const send = opt.propose && ctx.roomId && state.auto;
       if (send && ctx.proposals.size) throw new Error('送信中の提案が完了してから実行してください');
       const drawn = sampleSongs(pool, n);
       say(ctx, '');
@@ -2922,7 +3610,7 @@ void(async()=>{
     }
     const stop = button('残りを停止', () => stopRandomBatch(ctx, true));
     controls.append(label);
-    if (ctx.roomId) controls.append(choice('自動で提案', state.auto, on => {
+    if (opt.propose && ctx.roomId) controls.append(choice('自動で提案', state.auto, on => {
       state.auto = on;
       rememberRandomSetting('auto', on);
     }), stop);
@@ -2948,10 +3636,10 @@ void(async()=>{
       }
     }));
     function updateHistoryList() {
-      historyToggle.textContent = proposalHistory.length ? `提案履歴（直近${Math.min(20, proposalHistory.length)}曲）` : '提案履歴（なし）';
+      historyToggle.textContent = proposalHistory.length ? `提案履歴（直近${Math.min(opt.historyCount, proposalHistory.length)}曲）` : '提案履歴（なし）';
       historyToggle.setAttribute('aria-expanded', String(!!state.historyOpen));
       historyList.hidden = !state.historyOpen || !proposalHistory.length;
-      if (!historyList.hidden) historyList.replaceChildren(...proposalHistory.slice(-20).reverse().map(song => el('li', '', `${song.title}（#${song.id}）`)));
+      if (!historyList.hidden) historyList.replaceChildren(...proposalHistory.slice(-opt.historyCount).reverse().map(song => el('li', '', `${song.title}（#${song.id}）`)));
       else historyList.replaceChildren();
     }
     state.syncHistory = (gapChanged = false) => {
@@ -2967,13 +3655,14 @@ void(async()=>{
     state.syncResult = () => {
       result.textContent = state.resultText;
       result.hidden = !state.resultText;
+      if(!opt.drawn)return;
       if (displayed === state.drawn) return;
       displayed = state.drawn;
       previewTitle.textContent = `選曲した曲（${displayed.length}曲）`;
       if (!displayed.length) previewList.replaceChildren(el('p', 'tt-pl-note', '曲数欄でEnterを押すと、選んだ曲がここに並びます。'));
       else previewList.replaceChildren(...displayed.map(song => {
         const { row, actions } = songCard(song, true);
-        if (ctx.roomId) actions.prepend(proposalButton(ctx, song));
+        if (opt.propose && ctx.roomId) actions.prepend(proposalButton(ctx, song));
         return row;
       }));
       previewList.scrollTop = 0;
@@ -2982,11 +3671,14 @@ void(async()=>{
       say(ctx, '');
       state.syncHistory();
     }
-    options.append(controls, el('p', 'tt-pl-note', ctx.roomId ? '曲数欄でEnterで選曲。「自動で提案」がオンなら続けて対戦ルームに送信します。' : '曲数欄でEnterで選曲'),
+    options.append(controls, el('p', 'tt-pl-note', ctx.roomId && opt.propose ? '曲数欄でEnterで選曲。「自動で提案」がオンなら続けて対戦ルームに送信します。' : '曲数欄でEnterで選曲'),
       el('p', 'tt-pl-note', folders.length ? 'このフォルダの曲や、下の一覧でチェックしたフォルダから選びます。' :
-      'チェックしたフォルダから指定した曲数をランダムに選びます。'), choices, settings,
-      el('p', 'tt-pl-note', 'ランダム選曲の候補から直近の提案を除外する曲数を指定します。0で無効。'), historyActions, historyList, status, result);
-    panel.append(options, preview);
+      'チェックしたフォルダから指定した曲数をランダムに選びます。'), choices);
+    if(opt.history)options.append(settings,
+      el('p', 'tt-pl-note', 'ランダム選曲の候補から直近の提案を除外する曲数を指定します。0で無効。'), historyActions, historyList);
+    options.append(status,result);
+    panel.append(options);
+    if(opt.drawn)panel.append(preview);
     state.syncHistory();
     state.syncResult();
     return { panel, sourceLabel };
@@ -2998,8 +3690,8 @@ void(async()=>{
     ctx.content.append(breadcrumb(db, ctx.folder, open));
     const controls = el('div', 'tt-pl-toolbar');
     if (folder) controls.append(button('上へ', () => open(folder.parent)));
-    controls.append(button('新規フォルダ', act(ctx, () => createFolder(ctx))));
-    if (folder) controls.append(button('名前を変更', act(ctx, () => renameFolder(ctx, folder))),
+    if(opt.folderEdit)controls.append(button('新規フォルダ', act(ctx, () => createFolder(ctx))));
+    if (folder && opt.folderEdit) controls.append(button('名前を変更', act(ctx, () => renameFolder(ctx, folder))),
       button('フォルダを移動', () => {
         ctx.moveFolder = folder.parent;
         selectView(ctx, 'move');
@@ -3014,10 +3706,10 @@ void(async()=>{
       if (show) focusPlaylistInput(ctx);
     }), 'tt-pl-btn tt-pl-random-toggle');
     toggle.setAttribute('aria-expanded', String(ctx.randomVisible));
-    if(ctx.kind!=='editor')controls.append(toggle);
+    if(opt.random && ctx.kind!=='editor')controls.append(toggle);
     ctx.content.append(controls);
     const childFolders = children(db, ctx.folder);
-    const random = ctx.randomVisible ? renderRandom(ctx, db, childFolders) : null;
+    const random = opt.random && ctx.randomVisible ? renderRandom(ctx, db, childFolders) : null;
     if (random) {
       random.panel.id = `${ctx.uid}-random`;
       toggle.setAttribute('aria-controls', random.panel.id);
@@ -3046,7 +3738,8 @@ void(async()=>{
     search.value = ctx.query;
     search.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
     const count = el('span', 'tt-pl-note');
-    tools.append(search, count);
+    if(opt.localFilter)tools.append(search);
+    tools.append(count);
     const songList = el('div', 'tt-pl-song-list');
     list.append(songList);
     const drawSongs = () => {
@@ -3073,10 +3766,10 @@ void(async()=>{
       file.value = '';
       await restoreBackup(ctx, selected);
     }));
-    menu.append(button('標準リストから取り込む', act(ctx, () => openImport(ctx))),
-      button('ID・URLで保存', act(ctx, () => addById(ctx))),
-      button('バックアップを書き出す', act(ctx, exportBackup)),
-      button('バックアップから復元', () => file.click()), file);
+    if(opt.importList)menu.append(button('標準リストから取り込む', act(ctx, () => openImport(ctx))));
+    if(opt.addId)menu.append(button('ID・URLで保存', act(ctx, () => addById(ctx))));
+    if(opt.backup)menu.append(button('バックアップを書き出す', act(ctx, exportBackup)));
+    if(opt.restore)menu.append(button('バックアップから復元', () => file.click()), file);
     ctx.content.append(el('p', 'tt-pl-note', `取り込み・ID指定の保存先：${pathOf(db, ctx.folder) || '未分類'}`), menu);
     if (ctx.view === 'import') {
       renderImport(ctx, db);
@@ -3085,6 +3778,7 @@ void(async()=>{
   }
 
   function focusPlaylistInput(ctx) {
+    if(!opt.autoFocus)return false;
     if (!ctx.panel.isConnected || ctx.panel.hidden || ctx.host.hidden || ctx.host.classList.contains('is-hidden')) return false;
     const input = ctx.view === 'search' ? ctx.searchUI?.input : ctx.view === 'browse' ?
       ctx.content.querySelector('.tt-pl-random-panel input[data-tt-random-count]') : null;
@@ -3248,7 +3942,7 @@ void(async()=>{
     tab.setAttribute('aria-pressed', 'false');
     ctx.tab = tab;
     host.classList.add('tt-pl-modal');
-    modalContent?.setAttribute('data-tt-pl-wide', '');
+    if(opt.wide)modalContent?.setAttribute('data-tt-pl-wide', '');
     if (later.parentElement === tabs) later.after(tab);
     else tabs.append(tab);
     ctx.panel.setAttribute('data-tt-pl-room-panel', '');
@@ -3376,7 +4070,7 @@ void(async()=>{
     redraw(ctx);
   }
 
-  const creationMenu = '.sn [data-section="creation"], .sidebar [data-section="creation"], [data-controller~="sidebar"] [data-section="creation"]';
+
   let editor = null;
   function closeEditor(restore = true) {
     if (!editor) return;
@@ -3425,31 +4119,31 @@ void(async()=>{
     link.removeAttribute('aria-pressed');
   }
 
-  function mountEditorLink(section) {
-    let link = section.querySelector('.tt-pl-editor-link');
-    if (!link) {
-      link = el('a','tt-pl-editor-link');
-      link.href = '#tt-pl-editor';
-      link.setAttribute('role','button');
-      link.setAttribute('aria-haspopup','dialog');
-      link.setAttribute('aria-expanded','false');
-      link.setAttribute('data-turbo','false');
-      link.setAttribute('data-turbo-temporary','');
-      const icon = el('i','bi bi-music-note-list');
-      icon.setAttribute('aria-hidden','true');
-      link.append(icon, el('span','','拡張プレイリストを編集'));
-    }
-    if (section.firstElementChild !== link) section.prepend(link);
-  }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
   document.addEventListener('click', e => {
-    const link = e.target.closest?.('.tt-pl-editor-link');
+    const link = e.target.closest?.('.tta-nav .tt-pl-editor-link');
     if (!link) return;
     e.preventDefault();
     e.stopPropagation();
     openEditor(link);
   }, true);
   document.addEventListener('keydown', e => {
-    if (e.key !== ' ' || !e.target.matches?.('.tt-pl-editor-link')) return;
+    if (e.key !== ' ' || !e.target.matches?.('.tta-nav .tt-pl-editor-link')) return;
     e.preventDefault();
     openEditor(e.target);
   }, true);
@@ -3470,7 +4164,7 @@ void(async()=>{
 
   function mount() {
     if (suspended) return;
-    useHistoryRoom(roomIdFor(document.querySelector(ROOM_CONTROLLER)));
+    if(opt.history && opt.roomList && opt.propose)useHistoryRoom(roomIdFor(document.querySelector(ROOM_CONTROLLER)));
     const id = detailId();
     const anchor = id ? detailAnchor(id) : null;
     for (const ctx of mounted.values()) {
@@ -3483,11 +4177,11 @@ void(async()=>{
     for (const [root, layout] of roomLayouts) {
       if (!root.isConnected || !roomIdFor(root)) removeRoomLayout(root, layout);
     }
-    document.querySelectorAll(creationMenu).forEach(mountEditorLink);
-    document.querySelectorAll(ROOM_CONTENT).forEach(mountRoomLayout);
-    document.querySelectorAll(ROOM_TABS).forEach(mountRoom);
-    document.querySelectorAll(LATER_PANEL).forEach(mountStandard);
-    if (anchor) mountDetail(anchor, id);
+
+    if(opt.order)document.querySelectorAll(ROOM_CONTENT).forEach(mountRoomLayout);
+    if(opt.roomList)document.querySelectorAll(ROOM_TABS).forEach(mountRoom);
+    if(opt.laterList)document.querySelectorAll(LATER_PANEL).forEach(mountStandard);
+    if (opt.detail && anchor) mountDetail(anchor, id);
   }
 
   function scheduleMount() {
@@ -3496,7 +4190,7 @@ void(async()=>{
     requestAnimationFrame(() => { mounting = false; mount(); });
   }
 
-  const mountNodes = [creationMenu, '.tt-pl-editor-link', ROOM_CONTENT, ROOM_CONTROLLER, ROOM_TABS, MODAL, '.room-search-tab', '[data-tt-pl-room-panel]',
+  const mountNodes = ['.tt-pl-editor-link', ROOM_CONTENT, ROOM_CONTROLLER, ROOM_TABS, MODAL, '.room-search-tab', '[data-tt-pl-room-panel]',
     LATER_PANEL, LATER_LIST, DETAIL_ADD, DETAIL_CTA, 'h1', '.tt-pl-nav', '.tt-pl-tab', '.tt-pl-detail'].join(', ');
   function touchesMount(element) {
     return element instanceof Element && (element.matches(mountNodes) || !!element.querySelector(mountNodes));
@@ -3548,6 +4242,7 @@ void(async()=>{
 
 (() => {
   'use strict';
+  if(!opt.monthly)return;
   if (window.top !== window) return;
   const monthly = path => /^\/discover\/monthly\/?$/.test(path);
   const links = 'nav.pagination-plate a.page-link[href]';
@@ -3626,6 +4321,7 @@ html[data-tt-hide-chat-reactions] :is(
 ) {
   display: none !important;
 }
+    ${opt.color?`
 .lobby-chat-msg-user[data-tt-user-color-id],
 .le-chat-msg-user[data-tt-user-color-id],
 .room-chat-msg-user[data-tt-user-color-id] {
@@ -3646,6 +4342,7 @@ html[data-tt-hide-chat-reactions] :is(
 .room-chat-msg-user[data-tt-user-color-id]:hover {
   background-color: hsl(var(--tt-user-hue) 82% 79%);
 }
+    `:''}
 .lobby-chat-msg-user[data-tt-following]::after,
 .le-chat-msg-user[data-tt-following]::after,
 .room-chat-msg-user[data-tt-following]::after {
@@ -3999,14 +4696,14 @@ const REACTION_CARD_SELECTOR=".lh-reaction-card[data-slot-id]";
 const REACTION_CONTROLS_CLASS="tt-reaction-quantity-controls";
 const REACTION_QUANTITY_CLASS="tt-reaction-quantity-input";
 const REACTION_STATUS_CLASS="tt-reaction-quantity-status";
-const MAX_REACTION_QUANTITY=10;
+const MAX_REACTION_QUANTITY=opt.bulkMax;
 const PREPURCHASE_SECTION_SELECTOR=".lh-prepurchase-section[data-live-event-prepurchase-event-id-value]";
 const PREPURCHASE_ITEM_SELECTOR=".lh-prepurchase-item";
 const PREPURCHASE_CONTROLS_CLASS="tt-prepurchase-bulk-controls";
 const PREPURCHASE_INPUT_CLASS="tt-prepurchase-bulk-input";
 const PREPURCHASE_BUTTON_CLASS="tt-prepurchase-bulk-button";
 const PREPURCHASE_STATUS_CLASS="tt-prepurchase-bulk-status";
-const PROCESSED_ATTRIBUTE="data-tt-user-color-id";
+const PROCESSED_ATTRIBUTE="data-tt-assist-user-id";
 const ORIGINAL_NAME_ATTRIBUTE="data-tt-original-user-name";
 const FOLLOWING_ATTRIBUTE="data-tt-following";
 const STORAGE_KEY="ttFollowedUsers";
@@ -4050,6 +4747,7 @@ function isUserBlocked(userId) {
 }
 
 function applyBlockState(message,userId) {
+  if(!opt.block)return;
   if(!(message instanceof Element)||!userId)return;
   const blocked=isUserBlocked(userId);
   message.hidden=blocked;
@@ -4075,15 +4773,18 @@ function getOriginalName(userName) {
 
 function applyUserState(userName,userId) {
   const originalName=getOriginalName(userName);
-  const state=getUserState(userId);
+  const state={...getUserState(userId)};
+  if(!opt.star)state.following=false;
+  if(!opt.nick)state.nickname="";
   if(state.nickname){
     userName.textContent=`${originalName}/${state.nickname}${state.following?" ":""}`;
   }else if(state.following){
     userName.textContent=`${originalName}/`;
   }else{
-    userName.textContent=originalName;
+    if(userName.textContent.trim()!==originalName)userName.textContent=originalName;
   }
   userName.toggleAttribute(FOLLOWING_ATTRIBUTE,state.following);
+  if(!opt.tooltip)return;
   const titleLines=[`TypingTube上の名前: ${originalName}`,`ユーザーID: ${userId}`];
   if(state.following)titleLines.unshift("フォロー中");
   if(state.nickname)titleLines.splice(state.following?1:0,0,`独自の名前: ${state.nickname}`);
@@ -4108,16 +4809,18 @@ function rememberUserName(userId,userNameElement) {
 }
 
 function markUserOnline(userId) {
+  if(!opt.online || !opt.lists)return;
   if(!userId)return;
   lastSeenByUser.set(String(userId),Date.now());
   renderUserLists();
 }
 
 function isUserOnline(userId) {
+  if(!opt.online)return false;
   const key=String(userId);
   if(wsPresenceAvailable)return wsOnlineUsers.has(key);
   const lastSeen=lastSeenByUser.get(key);
-  return Number.isFinite(lastSeen)&&Date.now()-lastSeen<=5*60*1000;
+  return Number.isFinite(lastSeen)&&Date.now()-lastSeen<=opt.seenMinutes*60*1000;
 }
 
 function getOnlineSortKey(userId) {
@@ -4237,10 +4940,11 @@ function createUserListItem(userId,type) {
   const status=document.createElement("span");
   status.className=isUserOnline(userId)?"tt-user-online-status is-online":"tt-user-online-status is-offline";
   status.textContent=isUserOnline(userId)?"● オンライン":"● オフライン";
-  status.title=wsPresenceAvailable?"TypingTube通信からオンライン状態を判定しています":(isUserOnline(userId)?"WebSocketのオンライン情報が見つかるまで、5分以内の発言を基準にしています":"WebSocketのオンライン情報が見つかるまで、5分以内の発言を確認できていません");
+  status.title=wsPresenceAvailable?`TypingTube通信からオンライン状態を判定しています`:(isUserOnline(userId)?`WebSocketのオンライン情報が見つかるまで、${opt.seenMinutes}分以内の発言を基準にしています`:`WebSocketのオンライン情報が見つかるまで、${opt.seenMinutes}分以内の発言を確認できていません`);
   const displayName=document.createElement("span");
   displayName.textContent=getKnownUserName(userId);
-  nameLine.append(status,displayName);
+  if(opt.online)nameLine.append(status);
+  nameLine.append(displayName);
   const id=document.createElement("small");
   id.textContent=`ID: ${userId}`;
   name.append(nameLine,id);
@@ -4438,6 +5142,7 @@ function openUserList(mode) {
 }
 
 function createUserListsToolbar() {
+  if(!opt.lists)return;
   if(!userListsPanel||!userListsPanel.isConnected){
     const panel=document.createElement('div');
     panel.className=LIST_PANEL_CLASS+' tt-user-popup';
@@ -4605,6 +5310,7 @@ function positionTextboxMenus() {
 }
 
 function decorateChatComposers() {
+  if(!opt.lists)return;
   for(const element of document.querySelectorAll('[data-tt-chat-composer-row]')){
     element.toggleAttribute('data-tt-chat-composer-row',false);
   }
@@ -4692,6 +5398,7 @@ function decorateChatComposers() {
 }
 
 function scheduleComposerMenus() {
+  if(!opt.lists)return;
   if(composerScanPending)return;
   composerScanPending=true;
   window.requestAnimationFrame(()=>{
@@ -4884,6 +5591,7 @@ async function toggleBlock(userId) {
 }
 
 function decorateProfilePage() {
+  if(!opt.followButton && !opt.nickButton && !opt.blockButton)return;
   const userId=getProfileUserId();
   const profileUsername=document.querySelector(".profile-header .profile-username");
   if(!userId||!profileUsername)return;
@@ -4916,7 +5624,9 @@ function decorateProfilePage() {
     blockButton.className=BLOCK_BUTTON_CLASS;
     blockButton.addEventListener("click",()=>toggleBlock(userId));
 
-    actions.append(followButton,nicknameButton,blockButton);
+    if(opt.followButton)actions.append(followButton);
+    if(opt.nickButton)actions.append(nicknameButton);
+    if(opt.blockButton)actions.append(blockButton);
 
     const ratingBadge=profileUsername.querySelector(".battle-rating-badge");
     if(ratingBadge){
@@ -4930,6 +5640,7 @@ function decorateProfilePage() {
 }
 
 function decorateMessage(message) {
+  if(!opt.kebab && !opt.color && !opt.star && !opt.nick && !opt.tooltip && !opt.block && !opt.lists)return;
   if(!(message instanceof Element)||!message.matches(MESSAGE_SELECTOR))return;
   const userName=message.querySelector(USER_SELECTOR);
   const reportButton=message.querySelector(REPORT_SELECTOR);
@@ -4942,7 +5653,7 @@ function decorateMessage(message) {
 
   let trigger=message.querySelector('.tt-comment-kebab');
 
-  if(!trigger){
+  if(opt.kebab && !trigger){
     trigger=makeMenuButton('⋮','tt-comment-kebab','このコメントのユーザーメニュー');
     reportButton.insertAdjacentElement('afterend',trigger);
 
@@ -4971,16 +5682,17 @@ function decorateMessage(message) {
     });
   }
 
-  trigger.dataset.userId=userId;
-  trigger.dataset.userName=getOriginalName(userName);
+  if(trigger)trigger.dataset.userId=userId;
+  if(trigger)trigger.dataset.userName=getOriginalName(userName);
 
   if(userName.getAttribute(PROCESSED_ATTRIBUTE)!==userId){
-    userName.style.setProperty('--tt-user-hue',colorFromUserId(userId).toFixed(2));
+    if(opt.color)userName.style.setProperty('--tt-user-hue',colorFromUserId(userId).toFixed(2));
     userName.setAttribute(PROCESSED_ATTRIBUTE,userId);
+    if(opt.color)userName.setAttribute("data-tt-user-color-id",userId);
     getOriginalName(userName);
   }
 
-  rememberUserName(userId,userName);
+  if(opt.lists)rememberUserName(userId,userName);
   markUserOnline(userId);
   applyUserState(userName,userId);
   applyBlockState(message,userId);
@@ -5015,6 +5727,7 @@ function setReactionStatus(controls,text,isError=false) {
 }
 
 function decorateReactionShop(shop) {
+  if(!opt.bulk)return;
   if(!(shop instanceof Element)||shop.querySelector(`.${REACTION_CONTROLS_CLASS}`)||!shop.querySelector('button.lh-reaction-card[data-slot-id][data-action*="live-event#pressSlot"]'))return;
 
   const controls=document.createElement("div");
@@ -5338,6 +6051,7 @@ async function addPrepurchaseQuantity(item,controls,quantity) {
 }
 
 function decoratePrepurchaseItem(item) {
+  if(!opt.prebuy)return;
   if(!(item instanceof Element)||item.querySelector(`.${PREPURCHASE_CONTROLS_CLASS}`))return;
   const plusButton=item.querySelector(".lh-prepurchase-plus[data-slot-id]");
   const actions=item.querySelector(".lh-prepurchase-item-actions");
@@ -5528,9 +6242,9 @@ async function initialize() {
   }
 
   createUserListsToolbar();
-  startUserMenuEvents();
+  if(opt.kebab || opt.lists)startUserMenuEvents();
 
-  window.setInterval(()=>{
+  if(opt.lists && opt.online)window.setInterval(()=>{
     if(userListsPanel&&!userListsPanel.hidden)renderUserLists();
   },30*1000);
 
@@ -5538,7 +6252,7 @@ async function initialize() {
   decorateProfilePage();
   decorateReactionShopsInside(document);
   decoratePrepurchaseItemsInside(document);
-  startReactionQuantityHandler();
+  if(opt.bulk)startReactionQuantityHandler();
   startObserver();
 
   document.addEventListener("turbo:load",()=>{
@@ -5656,10 +6370,14 @@ GM_addStyle(`
   let timer = null;
 
   GM_addStyle(`
+    ${opt.focusRing?`
     [data-tt-bp-focused] { outline: 2px solid var(--accent-color, #d78e56); outline-offset: -2px; user-select: none; }
+    `:''}
+    ${opt.cursor?`
     [data-tt-bp-focused], [data-tt-bp-focused] * { cursor: none !important; }
     [data-tt-bp-focused] :is(button, a[href], [role="button"]), [data-tt-bp-focused] :is(button, a[href], [role="button"]) * { cursor: pointer !important; }
     [data-tt-bp-focused] :is(input, textarea, select) { cursor: auto !important; }
+    `:''}
     .tt-bp-focus-note { display: table; margin: .3rem .15rem 0 auto; padding: .15rem .5rem; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: .5rem; background: color-mix(in srgb, currentColor 6%, transparent); font-size: .75rem; pointer-events: none; }
     [data-tt-bp-kana-view] :is(${NATIVE_GUIDE}, .typing-sub) { display: none !important; }
     .tt-bp-kana-line { font-size: clamp(1.1rem, 3vw, 1.85rem); line-height: 1.65; min-block-size: 1.65em; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -5861,8 +6579,9 @@ GM_addStyle(`
     const score = Number.isFinite(localScore) ? ` · 練習スコア ${Math.round(localScore).toLocaleString('ja-JP')}` : '';
     const inputLabel = solo ? (controller.inputMode.kanaMode ? 'かな入力' :
       `${controller.inputMode.display === 'roma' ? 'ローマ字表示' : 'かな表示'}のローマ字入力`) : modeName(controller.typingPlayModeValue);
-    const label = state.notice || (practice ? `${inputLabel} · Tab：入力切替${score}` :
-      allowsGuide(controller) ? (state.guide ? 'かな表示入力中　Tab:元に戻す' : 'ローマ字入力中　Tab:かな入力') :
+    const allowTab=solo?opt.soloTab:practice?opt.practiceTab:opt.battleTab;
+    const label = state.notice || (allowTab && practice ? `${inputLabel} · Tab：入力切替${score}` :
+      allowTab && allowsGuide(controller) ? (state.guide ? 'かな表示入力中　Tab:元に戻す' : 'ローマ字入力中　Tab:かな入力') :
       `${inputLabel} · フォーカス中`);
     if (note.textContent !== label) note.textContent = label;
     timer = setTimeout(tick, 100);
@@ -5882,15 +6601,16 @@ GM_addStyle(`
     const note = document.createElement('span');
     note.className = 'tt-bp-focus-note';
     note.setAttribute('role', 'status');
-    area.append(note);
+    if(opt.focusNote)area.append(note);
     area.setAttribute(FOCUS, '');
     active = { root, area, controller, game, note, extraTabIndex, guide: null, notice: '' };
-    if (game !== BATTLE && controller.inputMode.kanaMode) showGuide(active);
+    if (opt.soloTab && game !== BATTLE && controller.inputMode.kanaMode) showGuide(active);
     tick();
     return active;
   }
 
   function focusSoloOnTab() {
+    if(!opt.soloTab)return null;
     const current = document.activeElement;
     const root = current?.closest(SOLO_ROOT) || document.querySelector(SOLO_ROOT);
     if (!root) return null;
@@ -5901,6 +6621,7 @@ GM_addStyle(`
   }
 
   document.addEventListener('click', event => {
+    if(!opt.focus || activeDialog)return;
     const node = event.target instanceof Element ? event.target : event.target?.parentElement;
     if (active && (!active.area.contains(node) || node?.closest(INTERACTIVE))) release();
     if (!node || event.button !== 0 || node.closest(INTERACTIVE)) return;
@@ -5911,6 +6632,7 @@ GM_addStyle(`
   }, true);
 
   document.addEventListener('keydown', event => {
+    if(activeDialog)return;
     if (event.key === 'Escape') { if (active) release(); return; }
     if (event.key !== 'Tab' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.isComposing ||
         event.keyCode === 229) return;
@@ -5918,6 +6640,7 @@ GM_addStyle(`
     if (!state || document.activeElement !== state.area || !playable(state.root, state.area, state.controller, state.game)) return;
     const { controller, game } = state;
     const practice = game !== BATTLE || practiceSwitchable(controller);
+    if(game!==BATTLE ? !opt.soloTab : practice ? !opt.practiceTab : !opt.battleTab)return;
     if (!practice && !allowsGuide(controller)) return;
     event.preventDefault();
     if (event.repeat) return;
@@ -5945,6 +6668,7 @@ GM_addStyle(`
 
 (() => {
   'use strict';
+  if(!opt.lobby && !opt.songPresets && !opt.wordPresets)return;
   if(window.top!==window || document.__ttLobbyTools)return;
   document.__ttLobbyTools=true;
   const modes=['battle-lobby','vocabulary-battle-lobby'];
@@ -5957,7 +6681,7 @@ GM_addStyle(`
     }
     .tt-lobby-columns{box-sizing:border-box;display:block;min-width:0;grid-column:1/-1}
     .tt-lobby-columns.tt-lobby-open{
-      display:grid;grid-template-columns:clamp(min(320px,47%),36%,680px) minmax(0,1fr);
+      display:grid;grid-template-columns:clamp(min(320px,47%),${opt.lobbyWidth}%,680px) minmax(0,1fr);
       gap:10px;align-items:start;width:100%;max-width:none
     }
     .tt-lobby-left,.tt-lobby-side{min-width:0;box-sizing:border-box;width:100%}
@@ -5997,9 +6721,10 @@ GM_addStyle(`
       .tt-lobby-side{position:relative;top:auto}
       .tt-lobby-side.tt-expanded{height:calc(100dvh - var(--tt-lobby-bars,72px))}
     }
+    ${opt.chatGrid?`
     .tt-lobby-log>.lobby-chat-msg:has(>.lobby-chat-msg-user):has(>.lobby-chat-msg-text){
       display:grid;grid-template-columns:fit-content(26%) minmax(0,1fr) max-content var(--tt-flag,0px) var(--tt-more,0px) var(--tt-react,0px);
-      align-items:start;margin:0;padding:3px 0;line-height:1.5;font-size:.9375rem;
+      align-items:start;margin:0;padding:3px 0;line-height:1.5;font-size:${opt.chatSize}px;
       border-bottom:1px solid color-mix(in srgb,currentColor 9%,transparent)
     }
     .tt-lobby-log>.lobby-chat-msg:has(>.chat-report-btn){--tt-flag:24px}
@@ -6026,9 +6751,10 @@ GM_addStyle(`
     .tt-lobby-log .lobby-chat-msg>.lobby-chat-msg-react-btn{grid-area:1/6}
     .tt-lobby-log .lobby-chat-msg>.lobby-chat-msg-reactions{grid-area:2/2/3/-1;min-width:0;flex-wrap:wrap}
     @container (max-width:430px){
-      .tt-lobby-log>.lobby-chat-msg:has(>.lobby-chat-msg-user):has(>.lobby-chat-msg-text){font-size:.875rem}
+      .tt-lobby-log>.lobby-chat-msg:has(>.lobby-chat-msg-user):has(>.lobby-chat-msg-text){font-size:${opt.chatSize-1}px}
       .tt-lobby-log .lobby-chat-msg>.lobby-chat-msg-time{margin:0 2px;font-size:.6875rem}
     }
+    `:''}
     .tt-room-presets{box-sizing:border-box;display:grid;gap:.55rem;margin:0 0 1rem;padding:.85rem 1rem;border:1px solid #8886;border-radius:12px;background:var(--card-bg,transparent);color:inherit;width:100%;min-width:0;grid-column:1/-1}
     .tt-room-presets .tt-presets-row{display:flex;gap:.45rem;align-items:center;flex-wrap:wrap}
     .tt-room-presets :is(select,input[type="text"],button){box-sizing:border-box;min-width:0;max-width:100%;min-height:34px;border-radius:7px;border:1px solid #8889;padding:.32rem .55rem;background:var(--input-bg,var(--card-bg,Canvas));color:inherit;font:inherit;font-size:.89rem}
@@ -6078,7 +6804,7 @@ GM_addStyle(`
     const flex=[];
     for(let el=log.parentElement;el&&el!==side;el=el.parentElement)flex.push(el);
     log.classList.add('tt-lobby-log');
-    const jump=element('button','tt-lobby-jump','↓ 最新へ');jump.hidden=true;side.append(jump);
+    const jump=element('button','tt-lobby-jump','↓ 最新へ');jump.hidden=true;if(opt.jump)side.append(jump);
     const bars=document.querySelectorAll('.topbar,body > header,header.navbar,.site-header,.navbar.fixed-top,[data-turbo-permanent] > header,.battle-room-bar,.cookie-consent-banner');
     let pending=0,pinned=wasAtBottom;
     const updateJump=()=>jump.hidden=!side.classList.contains('tt-expanded')||log.scrollHeight-log.clientHeight-log.scrollTop<48;
@@ -6124,8 +6850,8 @@ GM_addStyle(`
       updateJump();
     }
     const c=controller();
-    if(c)c.chatOpen=true;
-    panel.classList.add('open');toggle?.classList.add('open');toggle?.setAttribute('aria-expanded','true');
+    if(opt.openChat && c)c.chatOpen=true;
+    if(opt.openChat){panel.classList.add('open');toggle?.classList.add('open');toggle?.setAttribute('aria-expanded','true');}
     layout();
     const changes=new MutationObserver(layout),incoming=new MutationObserver(updateJump);
     changes.observe(panel,{attributes:true,attributeFilter:['class']});
@@ -6261,7 +6987,7 @@ GM_addStyle(`
       write(data,'','削除しました。');
     };
     box.addEventListener('keydown',ev=>{ev.stopPropagation();if(ev.target===name&&ev.key==='Enter')ev.preventDefault();});
-    const first=read().preferred;
+    const first=opt.autoPreset?read().preferred:'';
     refresh(first);if(first)restore(current());
     return {box,field,storage,close(){box.remove();}};
   }
@@ -6292,11 +7018,11 @@ GM_addStyle(`
       if(ctx.chat&&(!ctx.chat.columns.isConnected || ctx.chat.grid!==grid || ctx.chat.panel!==panel || ctx.chat.log!==log || ctx.chat.toggle!==toggle)){
         ctx.chat.close();ctx.chat=null;
       }
-      if(!ctx.chat && grid && panel && log)ctx.chat=chat(ctx,grid,panel,log,toggle);
+      if(opt.lobby && !ctx.chat && grid && panel && log)ctx.chat=chat(ctx,grid,panel,log,toggle);
       if(ctx.presets && (ctx.presets.field!==field || !ctx.presets.box.isConnected)){
         ctx.presets.close();ctx.presets=null;
       }
-      if(field && !ctx.presets){
+      if(field && !ctx.presets && (ctx.id==='battle-lobby'?opt.songPresets:opt.wordPresets)){
         if(!c && Date.now()<ctx.deadline){clearTimeout(waiting);waiting=setTimeout(mount,150);}
         else ctx.presets=presetBox(ctx,field,c);
       }
@@ -6495,7 +7221,7 @@ GM_addStyle(`
       counts.set(panel, seen);
       const rank = Number(text(row.querySelector('.ranking-pos')).match(/\d+/)?.[0] ||
         text(row.firstElementChild).match(/^#?(\d+)(?:位)?$/)?.[1] || seen);
-      if (!(rank >= 1 && rank <= 20) || seen > 20) continue;
+      if (!(rank >= 1 && rank <= TTA.current.top) || seen > TTA.current.top) continue;
       const tags = [];
       for (let el = row; el; el = el.parentElement) tags.push(el.dataset.tab, el.dataset.subtab, el.id, el.className);
       const group = tags.join(' ').toLowerCase().match(/(?:^|[-_\s])(roma(?:ji)?|kana|flick)(?=$|[-_\s])/);
@@ -6633,7 +7359,8 @@ GM_addStyle(`
     source.setAttribute('aria-label','リプレイの取得先');
     choices.className='tt-ghost-choices';
     choices.setAttribute('aria-label','リプレイ記録を選択');
-    source.append(opt('mine','自分のプレイ履歴'), opt('rank','この譜面のランキング'));
+    if(TTA.current.mine)source.append(opt('mine','自分のプレイ履歴'));
+    if(TTA.current.rankReplay)source.append(opt('rank','この譜面のランキング'));
     const more = element('button','次の履歴を表示'), refresh = element('button','再読み込み');
     const off = element('button','相手を解除');
     const status = element('p','開くとこの譜面の記録を検索します。','tt-ghost-status');
@@ -6645,13 +7372,14 @@ GM_addStyle(`
     for(const [key,role,parent] of [['typedText','typed',main],['currentChar','current',main],['untypedText','untyped',main],['typedSub','typed',sub],['untypedSub','untyped',sub]]){
       const span=element('span',null,'tt-ghost-'+role);parent.append(span);targets[key]=span;
     }
-    hud.setAttribute('aria-label','現在のライン');hud.append(badge,scoreLine,main,sub);hud.hidden=true;
+    hud.setAttribute('aria-label','現在のライン');hud.append(badge);if(TTA.current.ghostScore)hud.append(scoreLine);hud.append(main);if(TTA.current.ghostSub)hud.append(sub);hud.hidden=true;
     function stopMiss(){
       hud.classList.remove('tt-ghost-flashing');
       hud.style.removeProperty('--tt-flash-color');
       hud.style.removeProperty('--tt-flash-alpha');
     }
     function paintMiss(elapsed,settings){
+      if(!TTA.current.flash)return;
       if (!(elapsed>=0 && elapsed<.15) || settings.missEffect===false) {
         if(hud.classList.contains('tt-ghost-flashing'))stopMiss();
         return;
@@ -6660,7 +7388,7 @@ GM_addStyle(`
       if(typeof color==='string' && /^#(?:[a-f0-9]{3,4}|[a-f0-9]{6}|[a-f0-9]{8})$/i.test(color)){
         if(hud.style.getPropertyValue('--tt-flash-color')!==color)hud.style.setProperty('--tt-flash-color',color);
       }else hud.style.removeProperty('--tt-flash-color');
-      hud.style.setProperty('--tt-flash-alpha',(.32*(1-elapsed/.15)).toFixed(3));
+      hud.style.setProperty('--tt-flash-alpha',(TTA.current.flashOpacity/100*(1-elapsed/.15)).toFixed(3));
       hud.classList.add('tt-ghost-flashing');
     }
     function appearance(){
@@ -6676,6 +7404,7 @@ GM_addStyle(`
     let paintKey='',appearanceKey='', metadataRequest=null;
     const summaries=new Map(), groups=new Map();
     async function fillMissing(){
+      if(!TTA.current.replayDetails)return;
       metadataRequest?.abort();metadataRequest=null;
       if(!panel.open||ctx.dead||loading)return;
       const req=metadataRequest=new AbortController(), queue=[...items.values()].filter(i=>!i.loaded);
@@ -6757,7 +7486,7 @@ GM_addStyle(`
           next=null; const doc = await read('/movie/show/'+movie,req.signal);
           if(req.signal.aborted || ctx.dead) return;
           add(detailEntries(doc,movie));
-          msg(status,items.size?'入力方式別の上位20位から、再生できる記録を表示しています。':'再生可能な記録が見つかりませんでした');
+          msg(status,items.size?'入力方式別の上位'+TTA.current.top+'位から、再生できる記録を表示しています。':'再生可能な記録が見つかりませんでした');
         }
       } catch(e){ if(!req.signal.aborted) msg(status,e.message); }
       finally{if(listRequest===req){loading=false;buttons();void fillMissing();}}
@@ -6865,7 +7594,7 @@ GM_addStyle(`
       }
       const playing=stage==='playing'||stage==='paused', finished=stage==='finished';
       if(playing && metadataRequest){metadataRequest.abort();metadataRequest=null;}
-      hud.hidden=!playing; end.hidden=!finished;
+      hud.hidden=!playing; end.hidden=!finished || !TTA.current.ghostEnd;
       if(stage!=='playing'&&hud.classList.contains('tt-ghost-flashing'))stopMiss();
       if(c && (playing || finished)){
         const started=battle?(c._ytEverPlayed!==false||c._ytGaveUp||c._ytError||finished):Boolean(c._playbackStarted);
@@ -6954,6 +7683,7 @@ GM_addStyle(`
   function sync(){
     const solo=/^\/play\/typing\/([1-9]\d*)\/?$/.exec(location.pathname)?.[1];
     let root=solo?document.querySelector(rootSelector):(GM_getValue(setting,false)===true?document.querySelector(bRoot):null);
+    if(solo && (!TTA.current.soloReplay || !(TTA.current.mine || TTA.current.rankReplay)))root=null;
     const id=solo?root && ids.find(i=>root.matches('[data-controller~="'+i+'"]')):'battle-play';
     const movie=solo||positive(root?.getAttribute(battleAttrs[0]));
     const identity=solo||battleAttrs.map(k=>root?.getAttribute(k)||'').join(':');
@@ -6994,7 +7724,9 @@ GM_addStyle(`
   if(window.top!==window || document.__ttLineTools)return;
   document.__ttLineTools=true;
   GM_addStyle(`
+    ${opt.noWrap || opt.stable?`
     [data-controller~="battle-play"] :is([data-battle-play-target~="typingArea"],.battle-typing-area) { contain:inline-size; min-width:0; }
+    `:''}
     [data-tt-stage-track] { min-width:0 !important; max-width:none !important; width:100% !important; box-sizing:border-box; margin-inline:0 !important; }
     [data-tt-stage-pass] { overflow:visible !important; }
     [data-tt-stage-video],[data-tt-stage-play] {
@@ -7022,6 +7754,7 @@ GM_addStyle(`
       flex:1 1 auto !important;min-height:0 !important;height:auto !important;max-height:none !important;overflow-y:auto !important;overflow-x:hidden !important;overscroll-behavior:contain;
     }
     [data-tt-stage-board] .battle-score-player { flex:none;min-width:0;max-width:100%; }
+    ${opt.alignCheer?`
     [data-controller~="battle-play"] .battle-score-player > .battle-cheer-effect {
       position:absolute !important;inset:auto var(--tt-cheer-right,40%) 0 auto !important;
       max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap !important;
@@ -7043,11 +7776,15 @@ GM_addStyle(`
     [data-controller~="battle-play"] .battle-score-row > .battle-score-value {grid-column:5;width:100% !important;text-align:right;font-variant-numeric:tabular-nums;}
     [data-controller~="battle-play"] .battle-score-row > .battle-score-progress {grid-column:6;width:100% !important;}
     [data-controller~="battle-play"] .battle-score-row > .battle-score-miss {grid-column:7;text-align:right;}
+    `:''}
     [data-tt-stage-board] .battle-score-input-row {min-width:0;flex-wrap:nowrap !important;}
     [data-tt-stage-board] .battle-score-input-text {min-width:0;white-space:nowrap;overflow:hidden;}
+    ${opt.noWrap || opt.stable?`
     [data-controller~="battle-play"] :is(.battle-typing-ui,[data-battle-play-target~="typingUi"],.progress-bars,.progress-bar-wrap,.tt-battle-ghost,.typing-next-lyric-wrap) {
       box-sizing:border-box; min-width:0 !important; max-width:none !important; width:100% !important;
     }
+    `:''}
+    ${opt.noWrap || opt.stable?`
     [data-controller~="battle-play"] :is(.typing-main,.typing-sub,.tt-ghost-line,.tt-bp-kana-line,.typing-lyric,.typing-next-lyric,.typing-next-lyric-wrap,.tt-battle-ghost>div) {
       box-sizing:border-box; min-width:0; max-width:100%; white-space:nowrap !important; word-break:normal !important;
       overflow-wrap:normal !important; overflow:clip !important; text-overflow:clip !important;
@@ -7057,12 +7794,18 @@ GM_addStyle(`
     }
     [data-controller~="battle-play"] :is(.typing-main,.typing-sub,.tt-ghost-line,.tt-bp-kana-line) > span { white-space:pre !important; }
     [data-controller~="battle-play"] :is(.typing-lyric,.typing-next-lyric) span { white-space:nowrap !important; }
+    `:''}
+    ${opt.stable?`
     [data-controller~="battle-play"] .typing-lyric { line-height:1.85;min-height:1.85em; }
+    `:''}
+    ${opt.noWrap || opt.stable?`
     [data-controller~="battle-play"] .typing-next-lyric { flex:1 1 auto; }
     [data-controller~="battle-play"] .typing-next-line-speed { flex-shrink:0;white-space:nowrap; }
+    `:''}
     [data-controller~="battle-play"] .tt-battle-ghost { padding-inline:0;border-inline:0; }
     [data-controller~="battle-play"] .tt-battle-ghost > :not(.tt-ghost-line) { padding-inline:.6rem; }
-    [data-controller~="battle-play"] .battle-score-player { --tt-count-col:3.6rem; }
+    ${opt.alignScore?`
+    [data-controller~="battle-play"] .battle-score-player { --tt-count-col:${opt.countWidth}rem; }
     [data-controller~="battle-play"] .battle-score-player > :is(.battle-score-row,.battle-score-input-row) {
       box-sizing:border-box !important;width:100% !important;min-width:0 !important;max-width:100% !important;
       padding-inline-end:0 !important;margin-inline:0 !important;border-inline-end-width:0 !important;
@@ -7080,9 +7823,13 @@ GM_addStyle(`
       margin-inline:0 !important;padding-inline:0 !important;text-align:center !important;
       font-variant-numeric:tabular-nums;white-space:nowrap;position:static !important;
     }
+    `:''}
+    ${opt.noWrap || opt.stable?`
     [data-controller~="battle-play"] :is(.battle-typing-area,[data-battle-play-target~="typingArea"]) :is(.typing-main,.typing-sub,.tt-ghost-line,.tt-bp-kana-line,.typing-lyric,.typing-next-lyric,.typing-next-lyric-wrap) {
       overflow:clip !important;white-space:nowrap !important;overflow-anchor:none;
     }
+    `:''}
+    ${opt.stable?`
     [data-controller~="battle-play"] :is(.battle-typing-area,[data-battle-play-target~="typingArea"]) :is(.typing-main,.typing-sub,.tt-ghost-line,.tt-bp-kana-line) {
       min-height:1lh !important;height:1lh !important;
     }
@@ -7109,7 +7856,12 @@ GM_addStyle(`
     [data-controller~="battle-play"] :is(.battle-typing-area,[data-battle-play-target~="typingArea"]):has(:is(.battle-required-speed,[data-battle-play-target~="requiredSpeed"]):not(.is-hidden):not([hidden])) :is(.battle-interlude-skip-indicator,[data-battle-play-target~="interludeSkipIndicator"]).is-hidden {
       display:none !important;
     }
+    `:''}
+    ${opt.noWrap || opt.stable?`
     [data-controller~="battle-play"] :is(.battle-typing-area,[data-battle-play-target~="typingArea"]):not([data-tt-auto-width]) :is(.typing-main,.typing-sub,.tt-ghost-line,.tt-bp-kana-line) {overflow:hidden !important;}
+    `:''}
+    [data-tt-auto-width] :is(.typing-main,.typing-sub,.tt-ghost-line,.tt-bp-kana-line,.typing-lyric,.typing-next-lyric,.typing-next-lyric-wrap) {white-space:nowrap !important;overflow:clip !important;text-overflow:clip !important;word-break:normal !important;}
+    [data-tt-auto-width] :is(.typing-main,.typing-sub,.tt-ghost-line,.tt-bp-kana-line)>span {white-space:pre !important;}
     .tt-solo-hold { margin:.7rem 0 0; padding:.55rem 0; border-top:1px solid var(--border-color,#8886); }
     .tt-solo-hold .setting-row { display:flex;align-items:center;justify-content:space-between;gap:.5rem; }
     .tt-solo-hold small { display:block; margin-top:.35rem; color:var(--text-muted,inherit); line-height:1.5; }
@@ -7140,7 +7892,7 @@ GM_addStyle(`
   const videoSelector='[data-battle-play-target~="videoArea"],.battle-play-video';
   const scoreboardSelector='[data-battle--scoreboard-target~="scoreboard"],[data-battle-scoreboard-target~="scoreboard"],.battle-scoreboard';
   function stageGeometry(available,natural,scale,visible){
-    const gap=12, minBoard=330;
+    const gap=opt.boardGap, minBoard=opt.boardMin;
     const side=visible && available>=minBoard+gap+360;
     const limit=side?available-gap-minBoard:available;
     const width=Math.max(1,Math.min(Math.round(natural*scale/100),Math.floor(limit)));
@@ -7365,6 +8117,7 @@ GM_addStyle(`
     }
     const parts=[videoSelector,scoreboardSelector,'[data-battle-play-target~="typingArea"]','.battle-typing-area','.tt-battle-ghost','iframe'].join(',');
     function placeCheer(effect){
+      if(!opt.alignCheer)return;
       const player=effect.closest('.battle-score-player');
       const score=player?.querySelector('.battle-score-value');
       if(!score)return;
@@ -7492,12 +8245,12 @@ GM_addStyle(`
       const rows=[...root.querySelectorAll(lyricTargets)];
       const on=isReplay() && rows.some(row=>row.textContent.length>0);
       if(on){
-        for(const row of rows)renderRuby(row);
-        if(!active)void syncColors();
+        if(opt.ruby)for(const row of rows)renderRuby(row);
+        if(opt.palette && !active)void syncColors();
       }else if(active && !isReplay())paint(null);
       active=on;
     }
-    const listener=()=>{paletteRequest=null;if(active)void syncColors();};
+    const listener=()=>{paletteRequest=null;if(opt.palette && active)void syncColors();};
     const events=['typing--settings:changed','typing--settings:loaded','typing-settings:changed','typing-settings:loaded'];
     for(const e of events)document.addEventListener(e,listener);
     const watch=new MutationObserver(records=>{
@@ -7543,12 +8296,12 @@ GM_addStyle(`
       }
     }catch{}
   }
-  function tone(key,preview=false) {
-    const volume=prefs[key+'Volume'];
+  function tone(key,preview=false,amount) {
+    const volume=amount??prefs[key+'Volume'];
     if(!volume)return;
     unlock();
     if(!audio || audio.state!=='running'){
-      if(preview && resuming)resuming.then(()=>{if(audio.state==='running')tone(key,true);});
+      if(preview && resuming)resuming.then(()=>{if(audio.state==='running')tone(key,true,volume);});
       return;
     }
     const start=audio.currentTime+.004;
@@ -7566,6 +8319,7 @@ GM_addStyle(`
       osc.start(at);osc.stop(at+len+.005);
     }
   }
+  TTA.previewTone=(key,amount)=>tone(key,true,amount);
   for(const e of ['pointerdown','keydown','touchend','click']){
     document.addEventListener(e,()=>{if(soundOn() && audio?.state!=='running')unlock();},{capture:true,passive:true});
   }
@@ -7610,6 +8364,7 @@ GM_addStyle(`
     return node;
   }
   function mountSounds() {
+    if(!opt.nativeOptions)return;
     const groups=new Set();
     for(const field of document.querySelectorAll(soundFields)){
       const group=field.closest(soundSection);
@@ -7655,6 +8410,7 @@ GM_addStyle(`
       group.append(block);
     }
     for(const pane of document.querySelectorAll('[data-typing--settings-target~="tabContent"][data-tab="other"],[data-typing-settings-target~="tabContent"][data-tab="other"],.settings-panel [data-tab="other"]')){
+      if(pane.matches('button,a,[role="tab"]'))continue;
       if(pane.querySelector('.tt-play-size'))continue;
       const section=item('div','settings-section tt-play-size');
       section.setAttribute('data-turbo-temporary','');
@@ -7741,6 +8497,7 @@ GM_addStyle(`
     let log,lyrics,last=-1,previous=-1,cursor=0,finished=false,time=-1,started=false;
     let saved;
     function keySound(c,key) {
+      if(key==='missType'?!opt.replayMiss:!opt.replayKey)return;
       const settings=c.settingsController?.getSettings?.() || saved || {};
       const miss=key==='missType';
       if(settings[miss?'missSound':'typeSound']===false)return;
@@ -7796,10 +8553,10 @@ GM_addStyle(`
       const jump=size<cursor || size-cursor>10 || (time>=0 && (at<time-.1 || at>time+.7));
       const changed=idx!==previous;
       if(jump || idx<previous)finished=false;
-      const finish=()=>{if(!finished){finished=true;tone('finish');}};
+      const finish=()=>{if(!finished){finished=true;if(opt.replayCues)tone('finish');}};
       if(!document.hidden && !jump){
         if(idx>last && previous===last)finish();
-        if(changed && idx>=0 && idx<=last && (lines[idx]?.kana?.trim() || c.lyricsData?.typingArray?.[idx]?.length || idx===last))tone('line');
+        if(changed && idx>=0 && idx<=last && (lines[idx]?.kana?.trim() || c.lyricsData?.typingArray?.[idx]?.length || idx===last))if(opt.replayCues)tone('line');
         for(let i=cursor;i<size;i++){
           const row=rows[i];
           if(at-Number(row[0])>.18)continue;
@@ -7853,6 +8610,7 @@ GM_addStyle(`
         tracker(null);clearFallback();
         return replay.sample(c,inline);
       }
+      if(battle ? !opt.battleCues : !opt.practiceCues)return false;
       if(!prefs.lineVolume && !prefs.finishVolume){tracker(null);clearFallback();return false;}
       if(battle)return tracker(c);
       const state=c?.stateValue || currentState() || (visible(target('playArea'))?'playing':'idle');
@@ -7992,7 +8750,7 @@ GM_addStyle(`
       old?.dispose();
       live.set(node,{kind,dispose:create()});
     }
-    for(const root of document.querySelectorAll(roomRoots)){
+    if(opt.hold)for(const root of document.querySelectorAll(roomRoots)){
       const id=waitingRooms.find(key=>root.matches('[data-controller~="'+key+'"]'));
       track(root,id,()=>watchSoloRoom(root,id));
     }
@@ -8001,7 +8759,7 @@ GM_addStyle(`
       track(root,id,()=>{
         const stopSound=watchSound(root,id);
         const stopLayout=id==='battle-play' ? watchBattle(root) : null;
-        const stopReplay=id==='battle-play' ? null : renderReplay(root,id);
+        const stopReplay=id==='battle-play' || (!opt.ruby && !opt.palette) ? null : renderReplay(root,id);
         return ()=>{stopSound();stopLayout?.();stopReplay?.();};
       });
     }
@@ -8035,5 +8793,7 @@ GM_addStyle(`
   window.addEventListener('pageshow',resume);
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',resume,{once:true});
   else resume();
+
+})();
 
 })();

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TypingTube アシスト
 // @namespace    https://typing-tube.net/
-// @version      8.3.6
+// @version      8.3.7
 // @description  ユーザー識別カラー・フォロー、ブロックユーザー表示・コメントリアクション表示切替・ライブリアクション一括送信・過去ランキングから検索・拡張プレイリストの追加・プレイ中のフォーカス・tabキーでかな入力に切り替え・等幅フォント設定・リプレイ対戦・全体チャットの右側表示・ルーム設定プリセット・更新案内
 // @match        https://typing-tube.net/*
 // @match        https://www.typing-tube.net/*
@@ -24,11 +24,13 @@
   if(window.top!==window || document.__ttAssistHub)return;
   document.__ttAssistHub=true;
   const TT_RELEASE = {
-    version: '8.3.6',
+    version: '8.3.7',
     updatedAt: '2026/12/18',
     changes: [
+      'NEXTの必要打鍵速度を左揃えにしました。100打/秒を超えるラインでも、次の歌詞の開始位置がそろいます。',
+      '設定のプレビューにルーペを追加しました。マウスを合わせた場所を拡大できます。',
       '「TypingTubeアシスト」が複数表示される不具合を修正し、「データ制作」の直前に1つだけ表示するようにしました。',
-      '更新案内を見直しました。設定画面の「更新内容」からいつでも読み直せます。',
+      '初回の更新案内を見直しました。設定画面の「更新内容」からいつでも読み直せます。',
       '「TypingTubeアシスト」をデータ制作から独立させました。また、設定画面にGitHubへのリンクを追加しました。',
       '次のラインの速度を左にそろえ、プレビューの縮尺とタイピングワードのスクロールを調整しました。',
       'コメント内のリンクを開けるようにしました。設定の「コメントをハイパーリンク化」で切り替えられます。',
@@ -498,8 +500,8 @@
     if(Math.abs(row.scrollLeft-x)>.5)row.scrollLeft=x;
   }
   function nextLabel(speed){
-    const prefix=node('span','tta-next-speed-value',speed);
-    prefix.style.cssText='display:inline-block;min-width:7.4em;text-align:right;font-variant-numeric:tabular-nums;font-feature-settings:"tnum";white-space:nowrap';
+    const prefix=node('span','tta-next-speed-value',speed.trim());
+    prefix.style.cssText='display:inline-block;min-width:calc(6ch + 3em);flex:none;margin:0!important;padding:0!important;text-indent:0!important;text-align:left!important;letter-spacing:normal;font-variant-numeric:tabular-nums;font-feature-settings:"tnum";white-space:nowrap';
     return [prefix,node('span','tta-next-prefix',' NEXT : ')];
   }
 
@@ -695,6 +697,12 @@ input[type=checkbox]:checked{background:#f88530}input[type=checkbox]:checked:bef
 .bar{justify-content:space-between;flex-wrap:wrap}
 .seg{display:flex;gap:5px;flex-wrap:wrap;margin:12px 0}
 .seg button{padding:5px 8px;font-size:12px}
+.tta-loupe{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--muted)}
+.tta-loupe select{font-size:12px;padding:4px 7px}
+.tta-preview-surface{position:relative;isolation:isolate;min-width:0}
+.tta-zoomable{cursor:crosshair}
+.tta-lens{position:absolute;z-index:2;pointer-events:none;user-select:none;overflow:hidden;border-radius:11px;background:#101014;box-shadow:0 0 0 2px var(--accent),0 6px 20px #0009}
+.tta-lens>.screen{position:absolute;top:0;left:0;transform-origin:0 0;margin:0;max-width:none}
 .screen{width:100%;min-height:180px;background:#101014;border:1px solid #38383c;border-radius:10px;overflow:hidden;padding:10px;color:#efeff2}
 .video{background:linear-gradient(130deg,#39313d,#252634 64%,#303547);aspect-ratio:16/9;display:grid;place-items:center;font-weight:700;color:#efcbc0;border-radius:5px;letter-spacing:.12em;font-size:11px}
 .video i{display:block;text-align:center;color:#ffb681;font:22px/1.55 system-ui}
@@ -718,7 +726,7 @@ footer{border-top:1px solid var(--line);background:#1c1c21}
 .primary,.primary:hover:not(:disabled){color:#221306;background:#ff9b50;border-color:#ff9b50;font-weight:700}
 .status{font-size:12px;color:#ffbe86}
 @media(max-width:1000px){.body{grid-template-columns:162px minmax(0,1fr)}nav{grid-row:1/3}.sample{grid-column:2;border-top:1px solid var(--line);max-height:36dvh}.fields{min-height:23dvh}.body{grid-template-rows:1fr auto}}
-@media(max-width:680px){.body{display:flex;flex-direction:column;overflow:auto}.fields,.sample{overflow:visible;min-height:auto;max-height:none}.sample{order:1}.fields{order:2}.screen{max-width:440px;margin:auto}nav{display:flex;min-height:52px;gap:6px;align-items:center;padding:6px;overflow-x:auto}nav input{max-width:140px;flex:none;margin:0}.sideButton{width:auto;flex:none;padding:6px}header,footer{padding:9px 12px;gap:6px}header h1{font-size:14px}header .switch{font-size:12px}footer .status{flex-basis:100%}.title{position:static}.line{flex-wrap:wrap}.sample{padding:10px 14px}}
+@media(max-width:680px){.body{display:flex;flex-direction:column;overflow:auto}.fields,.sample{overflow:visible;min-height:auto;max-height:none}.sample{order:1}.fields{order:2}.tta-preview-surface{max-width:440px;margin:auto}nav{display:flex;min-height:52px;gap:6px;align-items:center;padding:6px;overflow-x:auto}nav input{max-width:140px;flex:none;margin:0}.sideButton{width:auto;flex:none;padding:6px}header,footer{padding:9px 12px;gap:6px}header h1{font-size:14px}header .switch{font-size:12px}footer .status{flex-basis:100%}.title{position:static}.line{flex-wrap:wrap}.sample{padding:10px 14px}}
 `);
     const wrap=node('div','wrap');
     root.append(style,wrap);
@@ -750,7 +758,7 @@ footer{border-top:1px solid var(--line);background:#1c1c21}
     body.append(nav,content,sample);wrap.append(header,body,footer);
     function dirty(){return [...fields.keys()].some(key=>initial[key]!==draft[key]);}
     function dispose(restore=true){
-      clearInterval(timer);
+      hideLens();clearInterval(timer);
       if(!dialog.isConnected)return;
       activeDialog=null;
       if(dialog.open)dialog.close();
@@ -854,6 +862,66 @@ footer{border-top:1px solid var(--line);background:#1c1c21}
     dialog.addEventListener('click',e=>{if(e.target!==dialog)return;const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dismiss();});
 
     const screen=node('div','screen'),text=node('p','small'),controls=node('div','seg');
+    const surface=node('div','tta-preview-surface'),lens=node('div','tta-lens');
+    const heading=node('div','bar'),loupe=node('label','tta-loupe','ルーペ');
+    const zoomSelect=node('select');
+    zoomSelect.setAttribute('aria-label','プレビューの拡大倍率');
+    for(const [value,label] of [['auto','自動'],['2','2倍'],['3','3倍'],['4','4倍'],['6','6倍'],['off','なし']]){
+      const option=node('option','',label);
+      option.value=value;zoomSelect.append(option);
+    }
+    zoomSelect.value='auto';
+    loupe.append(zoomSelect);
+    heading.append(node('h3','','プレビュー'),loupe);
+    lens.hidden=true;
+    lens.setAttribute('aria-hidden','true');
+    lens.setAttribute('inert','');
+    surface.append(screen,lens);
+    let point=null,lensFrame=0,changed=true,previewScale=1;
+    function hideLens(){
+      if(lensFrame)cancelAnimationFrame(lensFrame);
+      lensFrame=0;point=null;changed=true;
+      lens.hidden=true;lens.replaceChildren();
+    }
+    function showLens(){
+      lensFrame=0;
+      if(!point || !dialog.open || zoomSelect.value==='off')return hideLens();
+      const rect=screen.getBoundingClientRect(),w=rect.width,h=rect.height;
+      const x=point.x-rect.left,y=point.y-rect.top;
+      if(!w || !h || x<0 || x>=w || y<0 || y>=h)return hideLens();
+      const factor=zoomSelect.value==='auto'?Math.min(8,Math.max(2,1.15/previewScale)):Number(zoomSelect.value);
+      const width=Math.min(328,w*.83),height=Math.min(148,h*.73);
+      const left=Math.min(w-width,Math.max(0,x-width/2)),top=Math.min(h-height,Math.max(0,y-height/2));
+      Object.assign(lens.style,{width:width+'px',height:height+'px',left:left+'px',top:top+'px'});
+      lens.hidden=false;
+      if(changed || !lens.firstElementChild){
+        const copy=screen.cloneNode(true);
+        copy.style.width=w+'px';copy.style.height=h+'px';
+        lens.replaceChildren(copy);
+        const lines=copy.querySelectorAll('.roma,.kana,.lyric');
+        screen.querySelectorAll('.roma,.kana,.lyric').forEach((line,i)=>{
+          if(line.scrollLeft)lines[i].scrollLeft=line.scrollLeft;
+        });
+        changed=false;
+      }
+      lens.firstElementChild.style.transform='translate('+(x-left-x*factor)+'px,'+(y-top-y*factor)+'px) scale('+factor+')';
+    }
+    function queueLens(){
+      if(point && !lensFrame)lensFrame=requestAnimationFrame(showLens);
+    }
+    function aim(e){
+      if(e.pointerType==='touch' || zoomSelect.value==='off')return;
+      point={x:e.clientX,y:e.clientY};queueLens();
+    }
+    for(const name of ['pointerenter','pointermove'])screen.addEventListener(name,aim);
+    for(const name of ['pointerleave','pointercancel'])screen.addEventListener(name,hideLens);
+    sample.addEventListener('scroll',hideLens,{passive:true});
+    body.addEventListener('scroll',hideLens,{passive:true});
+    zoomSelect.addEventListener('change',()=>{
+      hideLens();screen.classList.toggle('tta-zoomable',zoomSelect.value!=='off');
+    });
+    screen.classList.add('tta-zoomable');
+
     let mode='ローマ字',slider;
     let words=activeWords()||localWords();
     if(opt.enabled)readWordSettings().then(settings=>{words=settings;if(dialog.open && pane==='battle')paint();});
@@ -864,7 +932,8 @@ footer{border-top:1px solid var(--line);background:#1c1c21}
         const tab=btn(name,()=>{pane=key;renderSample();paint();});
         tab.setAttribute('aria-pressed',String(key===pane));tabs.append(tab);
       }
-      sample.replaceChildren(node('h3','','プレビュー'),tabs);
+      hideLens();
+      sample.replaceChildren(heading,tabs);
       if(pane==='battle'){
         controls.replaceChildren();
         for(const name of ['通常','長い行','かなのみ','空白・間奏']){
@@ -873,7 +942,7 @@ footer{border-top:1px solid var(--line);background:#1c1c21}
         }
         sample.append(controls);
       }
-      sample.append(screen);
+      sample.append(surface);
       if(pane==='battle'){
         slider=node('input');slider.type='range';slider.min=0;slider.max=100;slider.value=progress;slider.setAttribute('aria-label','打鍵位置');
         slider.addEventListener('input',()=>{progress=Number(slider.value);paint();});
@@ -891,6 +960,7 @@ footer{border-top:1px solid var(--line);background:#1c1c21}
       const p=draft,on=k=>p.enabled&&p[k];
       const card=s=>node('div','card',s);
       const pill=s=>node('span','pill',s);
+      changed=true;previewScale=1;
       screen.replaceChildren();
       if(pane==='lobby'){
         const rooms=card('ルーム一覧');
@@ -952,6 +1022,7 @@ footer{border-top:1px solid var(--line);background:#1c1c21}
         const geometry=stageGeometry(width,natural,on('sideLayout')?p.scale:100,on('sideLayout'),p);
         const {width:vw,zoom,side:wide,gap}=geometry,vh=vw*ratio;
         const scale=Math.min(1,Math.max(160,screen.clientWidth-22||380)/width);
+        previewScale=scale;
         const frame=node('div','tta-frame'),stage=node('div','tta-stage');
         stage.style.cssText='position:relative;transform-origin:top left;width:'+width+'px;transform:scale('+scale+');font-size:16px';
         frame.style.overflow='hidden';
@@ -1014,7 +1085,7 @@ footer{border-top:1px solid var(--line);background:#1c1c21}
             k.style.fontSize=(sampleSize.lyric?.[0]||16)+'px';
             const next=node('div','');
             next.style.cssText='white-space:pre;overflow:hidden;line-height:1.85;font-size:'+(sampleSize.next?.[0]||14)+'px';
-            next.append(...nextLabel(long?'10.70打/秒':'8.70打/秒'),long?' それぞれのみちをさがしてあるきだす':' それぞれのみちをさ');
+            next.append(...nextLabel(long?'100.70打/秒':'8.70打/秒'),long?' それぞれのみちをさがしてあるきだす':' それぞれのみちをさ');
             box.append(k,next);
             if(blank || on('stable')){
               const skip=node('div','',blank?'スペースキーでスキップ':'');
@@ -1037,11 +1108,18 @@ footer{border-top:1px solid var(--line);background:#1c1c21}
         frame.style.height=Math.ceil(stage.offsetHeight*scale)+'px';
         text.textContent=(sampleSize.measured?'実測に基づく縮小見本':'推定の縮小見本')+' ・ '+Math.round(vw)+' × '+Math.round(vh)+' px ・ '+Math.round(zoom*100)+'%'+(on('stable')?' ・ 高さ固定':'')+(on('expandLines')?' ・ 自動拡張':'')+(showGhost?' ・ リプレイあり':'');
       }
+      queueLens();
     }
     activeDialog=dispose;
     document.body.append(dialog);dialog.showModal();
     renderSample();draw();
-    const resize=typeof ResizeObserver==='function'?new ResizeObserver(()=>{if(dialog.open&&pane==='battle'&&screen.clientWidth!==measured){measured=screen.clientWidth;paint();}}):null;
+    const resize=typeof ResizeObserver==='function'?new ResizeObserver(()=>{
+      if(!dialog.open)return;
+      if(screen.clientWidth!==measured){
+        measured=screen.clientWidth;changed=true;
+        if(pane==='battle')paint();else queueLens();
+      }
+    }):null;
     let measured=screen.clientWidth;
     resize?.observe(screen);
     dialog.addEventListener('close',()=>resize?.disconnect(),{once:true});
@@ -8324,8 +8402,8 @@ GM_addStyle(`
     `:''}
     [data-tt-auto-width] :is(.typing-main,.typing-sub,.tt-ghost-line,.tt-bp-kana-line,.typing-lyric,.typing-next-lyric,.typing-next-lyric-wrap) {white-space:nowrap !important;overflow:clip !important;text-overflow:clip !important;word-break:normal !important;}
     [data-tt-auto-width] :is(.typing-main,.typing-sub,.tt-ghost-line,.tt-bp-kana-line)>span {white-space:pre !important;}
-    .tta-next-row.tta-next-row {display:flex!important;flex-flow:row nowrap!important;align-items:center!important;justify-content:flex-start!important;gap:.36rem!important;min-width:0;white-space:nowrap}
-    .tta-next-row>.tta-next-speed {position:static!important;order:-1!important;margin:0!important;flex:0 0 auto!important;width:auto!important;max-width:none!important;white-space:pre!important;text-align:left!important;letter-spacing:normal}
+    .tta-next-row.tta-next-row {display:flex!important;flex-flow:row nowrap!important;align-items:center!important;justify-content:flex-start!important;gap:.36rem!important;min-width:0;white-space:nowrap;margin-inline-start:0!important;padding-inline-start:0!important;text-indent:0!important;text-align:left!important}
+    .tta-next-row>.tta-next-speed {position:static!important;padding-inline:0!important;text-indent:0!important;justify-content:flex-start!important;order:-1!important;margin:0!important;flex:0 0 auto!important;width:auto!important;max-width:none!important;white-space:pre!important;text-align:left!important;letter-spacing:normal}
     .tta-next-row>.tta-next-text {flex:1 1 0!important;min-width:0!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:clip!important;text-align:left!important;margin:0!important}
     [data-controller~="battle-play"] :is(.battle-typing-area,[data-battle-play-target~="typingArea"]) :is(.typing-main,.typing-sub,.tt-ghost-line,.tt-bp-kana-line) {overflow:hidden!important;scroll-behavior:auto!important}
     .tt-solo-hold { margin:.7rem 0 0; padding:.55rem 0; border-top:1px solid var(--border-color,#8886); }

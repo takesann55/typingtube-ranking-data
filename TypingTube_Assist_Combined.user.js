@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TypingTube アシスト
 // @namespace    https://typing-tube.net/
-// @version      8.3.5
+// @version      8.3.6
 // @description  ユーザー識別カラー・フォロー、ブロックユーザー表示・コメントリアクション表示切替・ライブリアクション一括送信・過去ランキングから検索・拡張プレイリストの追加・プレイ中のフォーカス・tabキーでかな入力に切り替え・等幅フォント設定・リプレイ対戦・全体チャットの右側表示・ルーム設定プリセット・更新案内
 // @match        https://typing-tube.net/*
 // @match        https://www.typing-tube.net/*
@@ -24,9 +24,10 @@
   if(window.top!==window || document.__ttAssistHub)return;
   document.__ttAssistHub=true;
   const TT_RELEASE = {
-    version: '8.3.5',
+    version: '8.3.6',
     updatedAt: '2026/12/18',
     changes: [
+      '「TypingTubeアシスト」が複数表示される不具合を修正し、「データ制作」の直前に1つだけ表示するようにしました。',
       '更新案内を見直しました。設定画面の「更新内容」からいつでも読み直せます。',
       '「TypingTubeアシスト」をデータ制作から独立させました。また、設定画面にGitHubへのリンクを追加しました。',
       '次のラインの速度を左にそろえ、プレビューの縮尺とタイピングワードのスクロールを調整しました。',
@@ -514,58 +515,78 @@
     b.addEventListener('click',handler);
     return b;
   }
+  const creationButton='button[data-key="creation"]';
+  const creationSection='[data-section="creation"]';
+  const sidebarRoot='.sidebar,[data-sidebar-target~="sidebar"],[data-controller~="sidebar"]';
+  let assistNav=null,hubPaused=false;
+  function createAssistMenu(){
+    const nav=node('section','tta-nav');
+    nav.setAttribute('data-turbo-temporary','');
+    const heading=node('button','tta-head');
+    heading.dataset.ttaMenu='main';
+    heading.title='TypingTubeアシスト';
+    heading.setAttribute('aria-label',heading.title);
+    const arrow=node('i','bi bi-chevron-down sidebar-section-chevron');
+    heading.append(node('i','bi bi-sliders'),node('span','',heading.title),arrow);
+    const list=node('div','tta-sub');
+    list.dataset.ttaSection='main';
+    function expand(open){
+      heading.setAttribute('aria-expanded',String(open));
+      arrow.classList.toggle('sidebar-section-chevron-up',open);
+      list.classList.toggle('is-hidden',!open);
+      list.hidden=!open;
+    }
+    expand(GM_getValue('tt-assist-nav-open',true)!==false);
+    heading.addEventListener('click',e=>{
+      e.preventDefault();e.stopPropagation();
+      if(document.body.classList.contains('sidebar-collapsed')){openSettings(heading);return;}
+      expand(list.hidden);GM_setValue('tt-assist-nav-open',!list.hidden);
+    });
+    function action(label,icon,cls){
+      const a=node('button','sidebar-item '+cls);
+      a.title=label;
+      a.setAttribute('aria-label',label);a.setAttribute('aria-haspopup','dialog');
+      a.append(node('i','bi bi-'+icon),node('span','',label));list.append(a);
+      return a;
+    }
+    if(opt.enabled && opt.editor)action('拡張プレイリストを編集','music-note-list','tt-pl-editor-link');
+    const setting=action('設定・プレビュー','gear','tta-config');
+    setting.addEventListener('click',()=>openSettings(setting));
+    nav.append(heading,list);
+    return nav;
+  }
+  function assistAnchor(){
+    let fallback=null;
+    for(const selector of [creationButton,creationSection]){
+      for(const target of document.querySelectorAll(selector)){
+        const parent=target.parentElement;
+        let root=parent?.closest('.sn') || parent?.closest(sidebarRoot);
+        if(!root || root.matches('body,html'))continue;
+        const inside=root.closest('[data-section]');
+        if(inside)root=inside.parentElement?.closest('.sn')||inside.parentElement?.closest(sidebarRoot);
+        if(!root || root.matches('body,html'))continue;
+        let anchor=target;
+        while(anchor.parentElement!==root)anchor=anchor.parentElement;
+        if(!root.closest('[hidden],[inert],[aria-hidden="true"],.is-hidden') && root.getClientRects().length)return anchor;
+        fallback??=anchor;
+      }
+      if(fallback)return fallback;
+    }
+    return null;
+  }
   function mountAssist(){
-    const roots=new Set(document.querySelectorAll('.sn'));
-    for(const el of document.querySelectorAll('.sidebar,[data-sidebar-target~="sidebar"],[data-controller~="sidebar"]')){
-      if(el.querySelector('.sn') || el.closest('.sn') || el.querySelector('.sidebar,[data-sidebar-target~="sidebar"]'))continue;
-      if(el.querySelector('[data-key="creation"],[data-section="creation"],.sidebar-item,.sidebar-section-toggle'))roots.add(el);
+    if(hubPaused || !document.body)return;
+    const anchor=assistAnchor();
+    for(const copy of document.querySelectorAll('.tta-nav')){
+      if(copy!==assistNav)copy.remove();
     }
-    for(const root of roots){
-      for(const link of root.querySelectorAll('[data-section="creation"] .tt-pl-editor-link'))link.remove();
-      let anchor=root.querySelector('button[data-key="creation"],[data-section="creation"]');
-      while(anchor && anchor.parentElement!==root)anchor=anchor.parentElement;
-      const existing=root.querySelector('.tta-nav');
-      if(existing){
-        if(existing.parentElement!==root)root.insertBefore(existing,anchor);
-        continue;
-      }
-      const nav=node('section','tta-nav');
-      nav.setAttribute('data-turbo-temporary','');
-      const heading=node('button','tta-head');
-      heading.dataset.ttaMenu='main';
-      heading.title='TypingTubeアシスト';
-      heading.setAttribute('aria-label',heading.title);
-      const arrow=node('i','bi bi-chevron-down sidebar-section-chevron');
-      heading.append(node('i','bi bi-sliders'),node('span','',heading.title),arrow);
-      const list=node('div','tta-sub');
-      list.dataset.ttaSection='main';
-      function expand(open){
-        heading.setAttribute('aria-expanded',String(open));
-        arrow.classList.toggle('sidebar-section-chevron-up',open);
-        list.classList.toggle('is-hidden',!open);
-        list.hidden=!open;
-      }
-      expand(GM_getValue('tt-assist-nav-open',true)!==false);
-      heading.addEventListener('click',e=>{
-        e.preventDefault();e.stopPropagation();
-        if(document.body.classList.contains('sidebar-collapsed')){openSettings(heading);return;}
-        expand(list.hidden);GM_setValue('tt-assist-nav-open',!list.hidden);
-      });
-      function action(label,icon,cls){
-        const a=node('button','sidebar-item '+cls);
-        a.title=label;
-        a.setAttribute('aria-label',label);a.setAttribute('aria-haspopup','dialog');
-        a.append(node('i','bi bi-'+icon),node('span','',label));list.append(a);
-        return a;
-      }
-      if(opt.enabled && opt.editor)action('拡張プレイリストを編集','music-note-list','tt-pl-editor-link');
-      const setting=action('設定・プレビュー','gear','tta-config');
-      setting.addEventListener('click',()=>openSettings(setting));
-      nav.append(heading,list);
-      if(anchor)anchor.before(nav);else root.append(nav);
-    }
+    for(const link of document.querySelectorAll('[data-section="creation"] .tt-pl-editor-link'))link.remove();
+    if(!anchor){assistNav?.remove();return;}
+    assistNav??=createAssistMenu();
+    if(assistNav.nextElementSibling!==anchor)anchor.before(assistNav);
   }
   function startHub(){
+    hubPaused=false;
     if(!document.body)return;
     if(!document.getElementById('tta-sidebar-style')){
       const style=node('style');
@@ -593,14 +614,27 @@
   function initHub(){
     startHub();
     let pending=false;
-    const watch='.sn,.sidebar,button[data-key="creation"],.sidebar-section-toggle,.sidebar-item,[data-section="creation"],[data-sidebar-target~="sidebar"],.tta-nav';
-    new MutationObserver(changes=>{
-      if(pending)return;
-      if(!changes.some(c=>[...c.addedNodes,...c.removedNodes].some(n=>n.nodeType===1 && (n.matches(watch)||n.querySelector(watch)))))return;
+    const watch=[creationButton,creationSection,'.tta-nav'].join(',');
+    function scheduleMount(){
+      if(hubPaused || pending)return;
       pending=true;requestAnimationFrame(()=>{pending=false;mountAssist();});
-    }).observe(document.documentElement,{childList:true,subtree:true});
+    }
+    new MutationObserver(changes=>{
+      if(pending || hubPaused)return;
+      for(const change of changes){
+        if(change.type==='attributes'){
+          if(change.oldValue==='creation' || change.target.matches(watch)){scheduleMount();return;}
+          continue;
+        }
+        if([...change.addedNodes,...change.removedNodes].some(n=>n.nodeType===1 && (n.matches(watch)||n.querySelector(watch)))){
+          scheduleMount();return;
+        }
+      }
+    }).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeOldValue:true,attributeFilter:['data-key','data-section']});
+    window.addEventListener('resize',scheduleMount);
     for(const e of ['turbo:load','turbo:render'])document.addEventListener(e,startHub);
     for(const e of ['turbo:before-cache','turbo:before-render'])document.addEventListener(e,()=>{
+      hubPaused=true;
       activeDialog?.(false);
       document.querySelectorAll('.tta-nav').forEach(n=>n.remove());
     });

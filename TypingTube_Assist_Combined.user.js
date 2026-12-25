@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TypingTube アシスト
 // @namespace    https://typing-tube.net/
-// @version      8.3.7
+// @version      8.3.7.0
 // @description  ユーザー識別カラー・フォロー、ブロックユーザー表示・コメントリアクション表示切替・ライブリアクション一括送信・過去ランキングから検索・拡張プレイリストの追加・プレイ中のフォーカス・tabキーでかな入力に切り替え・等幅フォント設定・リプレイ対戦・全体チャットの右側表示・ルーム設定プリセット・更新案内
 // @match        https://typing-tube.net/*
 // @match        https://www.typing-tube.net/*
@@ -24,7 +24,7 @@
   if(window.top!==window || document.__ttAssistHub)return;
   document.__ttAssistHub=true;
   const TT_RELEASE = {
-    version: '8.3.7',
+    version: '8.3.7.0',
     updatedAt: '2026/12/25',
     changes: [
       'ご迷惑をおかけしています',

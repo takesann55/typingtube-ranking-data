@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TypingTube アシスト
 // @namespace    https://typing-tube.net/
-// @version      8.4.0
+// @version      8.4.1
 // @description  ユーザー識別カラー・フォロー、ブロックユーザー表示・コメントリアクション表示切替・ライブリアクション一括送信・過去ランキングから検索・拡張プレイリストの追加・プレイ中のフォーカス・tabキーでかな入力に切り替え・等幅フォント設定・リプレイ対戦・全体チャットの右側表示・ルーム設定プリセット・更新案内
 // @match        https://typing-tube.net/*
 // @match        https://www.typing-tube.net/*
@@ -28,16 +28,15 @@
   }
   document.__ttAssistHub=true;
   const TT_RELEASE = {
-    version: '8.4.0',
-    updatedAt: '2026/12/25 JST 14:40',
+    version: '8.4.1',
+    updatedAt: '2026/12/27 JST 11:11',
     changes: [
-      'TypingTubeの画面リニューアルに合わせて、ボタンや設定を表示する場所を見直しました。',
-      '曲・単語帳の対戦ロビーで全体チャットとプリセットを使えるようにしました。',
-      'プロフィール、あとでプレイ、ルーム内の選曲、プレイ中の表示にも新しい画面への対応を追加しました。',
-      '保存済みの設定・プリセット・プレイリストは引き続き使えます。',
-      '急ピッチパッチなので、不具合を発見した場合は、対戦ルームのチャットや、github、gitのメールアドレスに送信してくれると助かります。',
-      '',
-      'メリークリスマス'
+      '対戦ルームのライブイベント広告を各項目の下に配置します。',
+      '招待リンクのコピーボタンをルーム名の右側に移しました。',
+      'ルーム内チャットの高さを初めから確保します。右下のドラッグや見出しのボタンで調整できます。',
+      '設定の「ロビー・ルーム」に「システムおすすめを隠す」を追加しました。初期設定では表示します。',
+      '対戦プレイ中のお題を左揃えに修正しました。',
+      'フォロー中・ブロック中の人の名前も一緒に記録するように修正しました。'
     ]
   };
   function installNotice(auto){
@@ -115,6 +114,8 @@
     return ()=>render(true);
   }
 
+  const roomHeightKey='tt-room-chat-height-v1';
+  const roomHeightDefault=200, roomHeightMin=100, roomHeightMax=800;
   const TTA=(()=>{
     const storage='tt-assist-features-v1',font='tt-roma-font-v1',audio='tt-line-tones-v1',random='tt-extended-playlist-random-settings-v1';
     const groups=[],fields=new Map();
@@ -185,7 +186,11 @@
     add('songPresets','曲ルームの作成プリセット');
     add('wordPresets','単語帳ルームの作成プリセット');
     add('autoPreset','既定のプリセットを自動適用');
-    add('order','ルーム各欄の並べ替えと順序の復元');
+    add('order','ルーム各欄の並べ替えと順序の復元',true,'「ゲーム開始」も上下の矢印で移動できます。ライブイベント広告は常に各欄の下に表示します。');
+    add('roomInvite','招待リンクをコピーするボタンをルーム名の右に移動');
+    add('fixedRoomChat','ルーム内チャットの高さを固定',true,'右下のドラッグや見出しのボタンで調整できます。次回も同じ高さで開きます。');
+    number('roomChatHeight','チャット欄の高さ',roomHeightDefault,roomHeightMin,roomHeightMax,1,'px',{requires:'fixedRoomChat',store:roomHeightKey});
+    add('hideSystemRecommend','システムおすすめを隠す',false,'対戦ルームの選曲欄に後から表示されるおすすめだけを非表示にします。');
     add('hold','一人のときのルーム維持機能',true,'オフで機能を停止。オンでもホスト本人がルーム設定で有効にした場合のみ、離席中も在席を通知します。');
     category('chat','チャット・ユーザー','chat-left-text','lobby');
     add('linkify','コメントをハイパーリンク化',true,'http・https・ttp・ttps に対応。リンクは別タブで開きます。');
@@ -2592,7 +2597,7 @@ void(async()=>{
 })(function startTypingTubeAssist() {
 (function startPlaylist(){
   'use strict';
-  if(!opt.editor && !opt.roomList && !opt.laterList && !opt.detail && !opt.order)return;
+  if(!opt.editor && !opt.roomList && !opt.laterList && !opt.detail && !opt.order && !opt.roomInvite && !opt.fixedRoomChat && !opt.hideSystemRecommend)return;
   if(document.readyState==='loading'){
     document.addEventListener('DOMContentLoaded',startPlaylist,{once:true});
     return;
@@ -2615,13 +2620,17 @@ void(async()=>{
   const TARGET = name => ['bt-room','battle-room'].map(id=>'[data-'+id+'-target~="'+name+'"]').join(',');
   const ROOM_CONTROLLER = '[data-controller~="bt-room"],[data-controller~="battle-room"]';
   const ROOM_CONTENT = '.room-content,[data-controller~="bt-room"] > header + div,[data-battle-navigation-room] > nav ~ header + div';
+  const START_BUTTON=TARGET('startButton')+',[data-action*="bt-room#startGame"],[data-action*="battle-room#startGame"]';
+  const INVITE_BUTTON='button[data-action*="bt-room#copyInviteLink"],button[data-action*="battle-room#copyInviteLink"]';
+  const ROOM_LOG=TARGET('chatMessages')+',.room-chat-section [role="log"]';
   const ROOM_SECTIONS = [
     ['song', '次の曲', TARGET('songSection')],
     ['players', 'プレイヤー', TARGET('playerList')],
     ['settings', 'ルーム設定', TARGET('settingsSection')+','+TARGET('settingGameModeDisplay')+','+TARGET('settingPlaySpeed')],
     ['handicap', 'ハンデ設定', TARGET('handicapSection')],
     ['spectators', '観戦者欄', `.room-spectator-section, ${TARGET('spectatorList')}`],
-    ['chat', 'ルーム内チャット', `.room-chat-section, ${TARGET('chatMessages')}`]
+    ['chat', 'ルーム内チャット', `.room-chat-section, ${TARGET('chatMessages')}`],
+    ['start','ゲーム開始',START_BUTTON]
   ];
   const ROOM_TABS = '.room-search-tabs,'+modernModal+' [role="group"]';
   const ROOM_SEARCH_OPENER = '.room-browse-songs-btn,[data-action*="bt-room#openSongSearch"]';
@@ -2659,7 +2668,44 @@ void(async()=>{
     .tv-modal-content[data-tt-pl-wide]:is([data-tt-pl-room-open], [data-tt-pl-room-open] *) { display: flex; flex-direction: column; max-height: calc(100vh - 24px) !important; max-height: calc(100dvh - 24px) !important; overflow: hidden; }
     .tv-modal-content[data-tt-pl-wide]:is([data-tt-pl-room-open], [data-tt-pl-room-open] *) > .tv-modal-header { flex: none; }
     .tv-modal-content[data-tt-pl-wide]:is([data-tt-pl-room-open], [data-tt-pl-room-open] *) > .tv-modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
-    [data-battle-navigation-room] [data-tt-order]{display:flex;flex-direction:column}
+    [data-battle-navigation-room] [data-tt-order],[data-controller~="bt-room"] > [data-tt-order]{display:flex;flex-direction:column}
+    /* DOM 順に依存するサイトの装飾を保ち、後から届く広告にも同じ順序を適用する。 */
+    [data-tt-order] > :is([data-controller~="ad-refresh"],div:has([data-controller~="ad-refresh"]),[data-controller~="lv-slide"]),
+    [data-tt-order] > footer ~ div:not([data-tt-room-panel],[data-bt-room-target]) {order:100!important}
+    [data-tt-order] > footer:not([data-tt-room-panel]){order:8}
+    [data-tt-order] > footer[data-tt-room-panel="start"]{padding-inline-end:4.8rem;min-height:2.8rem;align-items:stretch}
+    [data-tt-order] > footer[data-tt-room-panel="start"] > .tt-room-order-controls{inset-block-start:.4rem;inset-inline-end:.45rem}
+    [data-tt-order] > footer[data-tt-room-panel="start"]:not(:has(>button:not(.is-hidden,[hidden]))) {display:none}
+    [data-tt-invite-slot]{display:none!important}
+    [data-battle-navigation-room][data-controller~="bt-room"] > nav ~ header:has(> [data-tt-invite]) {
+      display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:.6rem;align-items:center;
+    }
+    [data-controller~="bt-room"] > header > [data-tt-invite]{grid-column:3}
+    [data-controller~="bt-room"] > header > [data-tt-invite] + button{grid-column:4}
+    [data-controller~="bt-room"] > header:has(> [data-tt-invite]) > h1{min-width:0;overflow-wrap:anywhere}
+    [data-controller~="bt-room"] > header > button[data-tt-invite] {margin-inline-start:auto}
+    [data-controller~="bt-room"] > header > button[data-tt-invite]::before {content:none}
+    [data-controller~="bt-room"] > header > button[data-tt-invite] > i:empty::before {content:"\\f470";font-family:bootstrap-icons}
+    [data-controller~="bt-room"] > header > [data-tt-invite] + button {margin-left:0}
+    @media(max-width:640px){
+      [data-battle-navigation-room][data-controller~="bt-room"] > nav ~ header:has(> [data-tt-invite]) {grid-template-columns:minmax(0,1fr) auto;gap:.4rem}
+      [data-controller~="bt-room"] > header > [data-tt-invite]{grid-column:1;grid-row:2;justify-self:end}
+      [data-controller~="bt-room"] > header > [data-tt-invite] + button{grid-column:2;grid-row:2;justify-self:start}
+      [data-controller~="bt-room"] > header:has(> [data-tt-invite]) > span {padding-inline:.4rem;font-size:.78rem}
+      [data-controller~="bt-room"] > header:has(> [data-tt-invite]) > button {padding:.4rem .55rem;white-space:nowrap}
+    }
+    [data-controller~="bt-room"] [data-bt-room-target~="chatMessages"][data-tt-fixed-log],
+    [data-tt-fixed-log][role="log"],[data-battle-room-target~="chatMessages"][data-tt-fixed-log] {
+      height:var(--tt-room-log-height);min-height:${roomHeightMin}px;max-height:${roomHeightMax}px;
+      box-sizing:border-box;overflow-y:auto;overflow-x:hidden;overflow-wrap:anywhere;resize:vertical;scrollbar-gutter:stable;
+    }
+    .tt-room-height-controls{display:inline-flex;align-items:center;gap:.2rem;margin-inline-start:.5rem;vertical-align:middle;flex-wrap:nowrap}
+    .tt-room-height-controls button{border:1px solid var(--border-color,#8886);border-radius:.35rem;background:var(--card-bg,transparent);color:var(--text-primary,inherit);cursor:pointer;font:inherit;font-size:.8rem;font-weight:500;line-height:1.25;padding:.2rem .35rem;min-height:1.65rem}
+    .tt-room-height-controls button:hover:not(:disabled){color:var(--accent,#ec882b)}
+    .tt-room-height-controls button:disabled{opacity:.4;cursor:default}
+    .tt-room-height-controls button::before{content:none!important}
+    [data-tt-order]>[data-tt-room-panel="chat"]>h2:has(.tt-room-height-controls){flex-wrap:wrap}
+    ${opt.hideSystemRecommend?'[data-controller~="bt-room"] [data-bt-room-target~="systemRecommend"],[data-controller~="battle-room"] [data-battle-room-target~="systemRecommend"]{display:none!important}':''}
     [data-tt-order]>[data-tt-room-panel] > :is(h2,[data-bt-room-target~="spectatorList"]){padding-inline-end:4.8rem}
     [data-tt-order]>[data-tt-room-panel] > .tt-room-order-controls{z-index:2}
     [data-tt-order] .tt-room-order-controls button.tt-room-move::before{content:none!important}
@@ -3551,6 +3597,116 @@ void(async()=>{
     (same.disabled ? other : same).focus();
   }
 
+  function moveRoomInvite(root){
+    if(!opt.roomInvite)return null;
+    const header=root.previousElementSibling;
+    if(!header?.matches('header'))return null;
+    const settings=header.querySelector('button[data-action*="tp-set#open"],button[data-action*="typing--settings#open"]');
+    const footer=root.querySelector(':scope > footer');
+    const invite=footer?.querySelector(INVITE_BUTTON);
+    if(!invite || !settings || settings.parentElement!==header)return null;
+    // ゲーム開始・状態リセット・ホスト交代の装飾は後ろから数えた button の順に依存する。
+    // 空の目印だけを残し、元のボタンとサイトのコピー処理をそのまま移動する。
+    const slot=document.createElement('button');
+    slot.type='button';slot.hidden=true;slot.disabled=true;
+    slot.setAttribute('data-tt-invite-slot','');
+    slot.setAttribute('data-turbo-temporary','');
+    invite.before(slot);
+    invite.setAttribute('data-tt-invite','');
+    settings.before(invite);
+    return {invite,slot,header,settings,close(){
+      invite.removeAttribute('data-tt-invite');
+      if(invite.parentElement===header){
+        if(slot.parentElement===footer)slot.replaceWith(invite);
+        else if(!footer.querySelector(INVITE_BUTTON))footer.append(invite);
+        else invite.remove();
+      }
+      slot.remove();
+    }};
+  }
+
+  function roomChatSize(log){
+    const section=log.closest('section,.room-chat-section');
+    const title=section?.querySelector(':scope > h2,:scope > .room-section-title');
+    const oldHeight=log.style.height,oldWidth=log.style.width;
+    const clamp=v=>Math.max(roomHeightMin,Math.min(roomHeightMax,Math.round(v)));
+    const initial=GM_getValue(roomHeightKey,opt.roomChatHeight);
+    let height=Number.isFinite(initial)?clamp(initial):roomHeightDefault;
+    let saved=height,timer=0;
+    const controls=el('span','tt-room-height-controls');
+    controls.setAttribute('data-turbo-temporary','');
+    controls.setAttribute('role','group');
+    controls.setAttribute('aria-label','チャット欄の高さ');
+    function addButton(text,label,action){
+      const b=document.createElement('button');
+      b.type='button';b.title=label;b.textContent=text;
+      b.setAttribute('aria-label',label);
+      b.addEventListener('click',action);
+      controls.append(b);
+      return b;
+    }
+    const smaller=addButton('−','チャット欄を20px縮める',()=>setHeight(height-20));
+    const reset=addButton('','初期値の200pxに戻す',()=>setHeight(roomHeightDefault));
+    const larger=addButton('＋','チャット欄を20px広げる',()=>setHeight(height+20));
+    title?.append(controls);
+    function paint(){
+      reset.textContent=height+'px';
+      smaller.disabled=height<=roomHeightMin;
+      larger.disabled=height>=roomHeightMax;
+      log.style.setProperty('--tt-room-log-height',height+'px');
+    }
+    function flush(){
+      clearTimeout(timer);timer=0;
+      if(saved===height)return;
+      try{GM_setValue(roomHeightKey,height);saved=height;}
+      catch(err){console.warn('チャット欄の高さを保存できませんでした。',err);}
+    }
+    function setHeight(value){
+      const atEnd=log.scrollHeight-log.clientHeight-log.scrollTop<4;
+      log.style.removeProperty('height');
+      height=clamp(value);paint();flush();
+      if(atEnd)log.scrollTop=log.scrollHeight;
+    }
+    log.setAttribute('data-tt-fixed-log','');
+    log.style.removeProperty('height');paint();
+    // CSS の縦リサイズでブラウザーが付けた高さだけを記録する。
+    // ログ追加やタブの開閉、画面の拡大率の変化は保存値に影響させない。
+    function readResize(){
+      const value=log.style.height;
+      if(!value.endsWith('px'))return;
+      const next=clamp(parseFloat(value));
+      if(!Number.isFinite(next)||next===height)return;
+      height=next;paint();
+      clearTimeout(timer);timer=setTimeout(flush,180);
+    }
+    const observer=new MutationObserver(readResize);
+    observer.observe(log,{attributes:true,attributeFilter:['style']});
+    window.addEventListener('pagehide',flush);
+    return {log,title,controls,close(){
+      observer.disconnect();readResize();flush();
+      window.removeEventListener('pagehide',flush);
+      controls.remove();log.removeAttribute('data-tt-fixed-log');
+      log.style.removeProperty('--tt-room-log-height');
+      log.style.height=oldHeight;log.style.width=oldWidth;
+    }};
+  }
+
+  function syncRoomTools(root,layout){
+    const moved=layout.moved;
+    if(moved && (moved.slot.parentElement?.parentElement!==root || moved.invite.parentElement!==moved.header ||
+      moved.header!==root.previousElementSibling || moved.settings.parentElement!==moved.header)){
+      moved.close();layout.moved=null;
+    }
+    if(!layout.moved && opt.roomInvite)layout.moved=moveRoomInvite(root);
+    const log=opt.fixedRoomChat?root.querySelector(ROOM_LOG):null;
+    const current=layout.height;
+    if(current && (log!==current.log || (current.title && !root.contains(current.controls)) ||
+      (!current.title && log?.closest('section,.room-chat-section')?.querySelector(':scope > h2,:scope > .room-section-title')))){
+      current.close();layout.height=null;
+    }
+    if(log && !layout.height)layout.height=roomChatSize(log);
+  }
+
   function mountRoomLayout(root) {
     if (!roomIdFor(root)) return;
     let layout = roomLayouts.get(root);
@@ -3558,6 +3714,8 @@ void(async()=>{
       layout = { cards: new Map(), observer: new MutationObserver(() => syncRoomArrows(root, layout)) };
       roomLayouts.set(root, layout);
     }
+    syncRoomTools(root,layout);
+    if(!opt.order)return;
     let changed = false;
     for (const [node, card] of layout.cards) {
       if (node.parentElement === root && card.controls.parentElement === node) continue;
@@ -3568,13 +3726,15 @@ void(async()=>{
     }
     const used = new Set([...layout.cards.values()].map(card => card.id));
     for (const node of Array.from(root.children)) {
-      if (!node.matches('section,.room-section') || layout.cards.has(node)) continue;
+      if (layout.cards.has(node) || !node.matches('section,.room-section,footer')) continue;
+      if (node.matches('footer') && !node.querySelector(START_BUTTON)) continue;
       const section = ROOM_SECTIONS.find(([id, , selector]) => !used.has(id) && (node.matches(selector) || node.querySelector(selector)));
       if (!section) continue;
       const [id, title] = section;
       used.add(id);
       const card = { id, node, controls: el('span', 'tt-room-order-controls') };
       card.controls.setAttribute('role', 'group');
+      card.controls.setAttribute('data-turbo-temporary','');
       card.controls.setAttribute('aria-label', `${title}の並べ替え`);
       const arrow = (icon, direction, label) => {
         const btn = button(icon, () => moveRoomCard(root, layout, card, direction), 'tt-room-move');
@@ -3587,19 +3747,23 @@ void(async()=>{
       card.controls.append(card.up, card.down);
       node.querySelector(':scope > .tt-room-order-controls')?.remove();
       node.setAttribute('data-tt-room-panel', id);
-      if(root.matches('.room-content'))node.prepend(card.controls);
+      if(root.matches('.room-content') || node.matches('footer'))node.prepend(card.controls);
       else node.append(card.controls);
       layout.cards.set(node, card);
       changed = true;
     }
     if (changed) {
       layout.observer.disconnect();
-      for (const node of layout.cards.keys()) layout.observer.observe(node, { attributes: true, attributeFilter: ['class', 'hidden', 'style'] });
+      for(const node of layout.cards.keys())layout.observer.observe(node,{
+        attributes:true,subtree:node.matches('footer'),attributeFilter:['class','hidden','style']
+      });
     }
     if(layout.cards.size)arrangeRoom(root, layout, roomOrder());
   }
 
   function removeRoomLayout(root, layout) {
+    layout.moved?.close();
+    layout.height?.close();
     layout.observer.disconnect();
     for (const card of layout.cards.values()) {
       card.controls.remove();
@@ -4790,7 +4954,7 @@ void(async()=>{
       if (!root.isConnected || !roomIdFor(root)) removeRoomLayout(root, layout);
     }
 
-    if(opt.order)document.querySelectorAll(ROOM_CONTENT).forEach(mountRoomLayout);
+    if(opt.order || opt.roomInvite || opt.fixedRoomChat)document.querySelectorAll(ROOM_CONTENT).forEach(mountRoomLayout);
     if(opt.roomList)document.querySelectorAll(ROOM_TABS).forEach(mountRoom);
     if(opt.laterList)document.querySelectorAll(LATER_PANEL).forEach(mountStandard);
     if (opt.detail && anchor) mountDetail(anchor, id);
@@ -4802,7 +4966,7 @@ void(async()=>{
     requestAnimationFrame(() => { mounting = false; mount(); });
   }
 
-  const mountNodes = ['.tt-pl-editor-link', '.room-content,[data-tt-order],[data-bt-room-target~="playerList"],[data-battle-navigation-room]', ROOM_CONTROLLER, ROOM_TABS, MODAL, '.room-search-tab', '[data-tt-pl-room-panel]', '[data-action*="bt-room#switchTo"]',
+  const mountNodes = [ROOM_LOG,INVITE_BUTTON,START_BUTTON,'.tt-room-height-controls','[data-tt-room-panel="chat"] > h2','[data-tt-invite-slot]','[data-controller~="bt-room"] > header','[data-action*="tp-set#open"]','.tt-pl-editor-link', '.room-content,[data-tt-order],[data-bt-room-target~="playerList"],[data-battle-navigation-room]', ROOM_CONTROLLER, ROOM_TABS, MODAL, '.room-search-tab', '[data-tt-pl-room-panel]', '[data-action*="bt-room#switchTo"]',
     LATER_PANEL, LATER_LIST, DETAIL_ADD, DETAIL_CTA, 'h1', '.tt-pl-nav', '.tt-pl-tab', '.tt-pl-detail'].join(', ');
   function touchesMount(element) {
     return element instanceof Element && (element.matches(mountNodes) || !!element.querySelector(mountNodes));
@@ -5419,10 +5583,70 @@ function applyUserState(userName,userId) {
   userName.setAttribute("aria-label",`${originalName}`+`${state.nickname?`、独自の名前は${state.nickname}`:""}`+`${state.following?"、フォロー中":""}、ユーザーID ${userId}`);
 }
 
-function rememberUserName(userId,userNameElement) {
-  if(!userId||!(userNameElement instanceof Element))return;
-  const originalName=getOriginalName(userNameElement).trim();
-  if(originalName)knownUserNames.set(String(userId),originalName);
+// 表示名と独自名は別に管理し、フォロー・ブロックの旧データ形式を維持する。
+const storedNames=new Map();
+const changedNames=new Set();
+let nameWriteQueued=false;
+function tracksName(id){
+  return followedUsers[id]?.following===true || blockedUsers[id]===true;
+}
+function genuineName(id,value){
+  const text=typeof value==='string'?value:value?.name??value?.userName??value?.username;
+  if(typeof text!=='string')return '';
+  const name=text.trim();
+  if(!name || name==='このユーザー' || name===id ||
+    /^(?:ユーザー\s*ID|ID)\s*[:：#]?\s*\d+$/i.test(name))return '';
+  return name;
+}
+function readSavedNames(names){
+  if(!names || typeof names!=='object' || Array.isArray(names))return;
+  storedNames.clear();
+  for(const [id,value] of Object.entries(names)){
+    if(!/^\d+$/.test(id))continue;
+    const name=genuineName(id,value);
+    if(!name)continue;
+    storedNames.set(id,name);
+    if(tracksName(id) && !changedNames.has(id))knownUserNames.set(id,name);
+  }
+}
+function flushNames(){
+  nameWriteQueued=false;
+  if(!changedNames.size)return;
+  try{
+    // 同一フレームの履歴をまとめ、他タブで追加された名前も残す。
+    const previous=GM_getValue(USER_NAMES_STORAGE_KEY,{});
+    const names=previous && typeof previous==='object' && !Array.isArray(previous)?{...previous}:{};
+    let modified=false;
+    for(const id of changedNames){
+      const name=tracksName(id)?knownUserNames.get(id):'';
+      if(name){
+        if(names[id]!==name){names[id]=name;modified=true;}
+      }else if(!tracksName(id) && Object.hasOwn(names,id)){
+        delete names[id];modified=true;
+      }
+    }
+    if(modified)GM_setValue(USER_NAMES_STORAGE_KEY,names);
+    readSavedNames(names);
+    changedNames.clear();
+    if(userListsPanel && !userListsPanel.hidden)renderUserLists();
+  }catch(err){console.warn('表示名を保存できませんでした。',err);}
+}
+function syncUserName(userId){
+  const id=String(userId);
+  if(!/^\d+$/.test(id))return;
+  const tracked=tracksName(id);
+  if(tracked && !knownUserNames.has(id) && storedNames.has(id))knownUserNames.set(id,storedNames.get(id));
+  if(tracked?(!knownUserNames.has(id)||knownUserNames.get(id)===storedNames.get(id)):!storedNames.has(id))return;
+  changedNames.add(id);
+  if(!nameWriteQueued){nameWriteQueued=true;queueMicrotask(flushNames);}
+}
+function rememberName(userId,value){
+  const id=String(userId);
+  if(!/^\d+$/.test(id))return;
+  const name=genuineName(id,value);
+  if(!name)return;
+  knownUserNames.set(id,name);
+  if(tracksName(id))syncUserName(id);
 }
 
 const pendingProfiles=new Set();
@@ -5446,7 +5670,7 @@ async function loadProfileNames(){
         const header=page.querySelector(profileTitle+',.profile-username');
         const name=header && getProfileUserName(header);
         if(name && name!=='このユーザー' && !knownUserNames.has(id)){
-          knownUserNames.set(id,name);
+          rememberName(id,name);
           if(userListsPanel.isConnected && !userListsPanel.hidden)renderUserLists();
         }
       }catch{}finally{pendingProfiles.delete(id);profileCooldown.set(id,Date.now()+60000);}
@@ -5467,7 +5691,7 @@ function markUserOnline(userId) {
   if(!opt.online || !opt.lists)return;
   if(!userId)return;
   lastSeenByUser.set(String(userId),Date.now());
-  renderUserLists();
+  if(userListsPanel && !userListsPanel.hidden)renderUserLists();
 }
 
 function isUserOnline(userId) {
@@ -6117,7 +6341,7 @@ function getProfileUserName(profileUsername) {
     .map(node=>node.textContent.trim())
     .filter(Boolean)
     .join(" ");
-  const name=profileUsername.querySelector(':scope > span:first-child:not(.tt-user-profile-actions,.battle-rating-badge)');
+  const name=profileUsername.querySelector(':scope > span:not(.tt-user-profile-actions,.battle-rating-badge,[data-tier])');
   return directText || name?.textContent.trim() || "このユーザー";
 }
 
@@ -6191,6 +6415,7 @@ async function saveUserState(userId,nextState) {
   }
   await GM_setValue(STORAGE_KEY,leanUsers(updatedUsers));
   followedUsers=updatedUsers;
+  syncUserName(userId);
   refreshUser(userId);
   renderUserLists();
 }
@@ -6241,6 +6466,7 @@ async function toggleBlock(userId) {
   try{
     await GM_setValue(BLOCKED_STORAGE_KEY,updatedBlocks);
     blockedUsers=updatedBlocks;
+    syncUserName(userId);
     refreshUser(userId);
     renderUserLists();
   }catch(error){
@@ -6250,12 +6476,12 @@ async function toggleBlock(userId) {
 }
 
 function decorateProfilePage() {
-  if(!opt.followButton && !opt.nickButton && !opt.blockButton)return;
   const userId=getProfileUserId();
   const profileUsername=document.querySelector(profileTitle);
   if(!userId||!profileUsername)return;
   const visibleName=getProfileUserName(profileUsername);
-  if(visibleName!=='このユーザー')knownUserNames.set(userId,visibleName);
+  rememberName(userId,visibleName);
+  if(!opt.followButton && !opt.nickButton && !opt.blockButton)return;
 
   let actions=profileUsername.querySelector(`.${PROFILE_ACTIONS_CLASS}`);
   if(actions&&actions.dataset.userId!==userId){
@@ -6265,7 +6491,6 @@ function decorateProfilePage() {
 
   if(!actions){
     const typingTubeName=getProfileUserName(profileUsername);
-    if(typingTubeName!=="このユーザー")knownUserNames.set(userId,typingTubeName);
     actions=document.createElement("span");
     actions.className=PROFILE_ACTIONS_CLASS;
     actions.dataset.userId=userId;
@@ -6302,22 +6527,29 @@ function decorateProfilePage() {
 
 function decorateMessage(message) {
   if(message instanceof Element)chatParts(message);
-  if(!opt.kebab && !opt.color && !opt.star && !opt.nick && !opt.tooltip && !opt.block && !opt.lists)return;
   if(!(message instanceof Element)||!message.matches(MESSAGE_SELECTOR))return;
   const userName=message.querySelector(USER_SELECTOR);
   const reportButton=message.querySelector(REPORT_SELECTOR);
-  const userId=reportButton?.dataset.reportedUserId?.trim();
+  const userId=(reportButton?.dataset.reportedUserId || message.dataset.userId || userName?.dataset.userId || '').trim();
+  if(!userName || !/^\d+$/.test(userId))return;
+  if(userName.hasAttribute(PROCESSED_ATTRIBUTE) && userName.getAttribute(PROCESSED_ATTRIBUTE)!==userId){
+    userName.removeAttribute(ORIGINAL_NAME_ATTRIBUTE);
+  }
+  // 独自名やフォローマークを付ける前、ブロックで隠す前にサイト上の表示名を取得する。
+  rememberName(userId,getOriginalName(userName));
+  if(!opt.kebab && !opt.color && !opt.star && !opt.nick && !opt.tooltip && !opt.block && !opt.lists)return;
 
   message.querySelectorAll(`.${OLD_FAVORITE_BUTTON_CLASS}, .${PROFILE_BUTTON_CLASS}, .${BLOCK_BUTTON_CLASS}`)
     .forEach(button=>button.remove());
 
-  if(!userName||!reportButton||!userId)return;
 
   let trigger=message.querySelector('.tt-comment-kebab');
 
   if(opt.kebab && !trigger){
     trigger=makeMenuButton('⋮','tt-comment-kebab','このコメントのユーザーメニュー');
-    reportButton.insertAdjacentElement('afterend',trigger);
+    trigger.setAttribute('data-turbo-temporary','');
+    if(reportButton)reportButton.insertAdjacentElement('afterend',trigger);
+    else message.append(trigger);
 
     trigger.addEventListener('click',event=>{
       event.preventDefault();
@@ -6354,7 +6586,6 @@ function decorateMessage(message) {
     getOriginalName(userName);
   }
 
-  if(opt.lists)rememberUserName(userId,userName);
   markUserOnline(userId);
   applyUserState(userName,userId);
   applyBlockState(message,userId);
@@ -6924,8 +7155,10 @@ async function initialize() {
       if(JSON.stringify(current)!==JSON.stringify(lean))GM_setValue(STORAGE_KEY,lean);
       if(legacy && typeof legacy==='object' && !Array.isArray(legacy) && Object.keys(legacy).length && Object.keys(legacy).every(k=>lean[k]))GM_setValue(LEGACY_STORAGE_KEY,{});
     }
-    const names=GM_getValue(USER_NAMES_STORAGE_KEY,null);
-    if(names && Object.keys(names).length)GM_setValue(USER_NAMES_STORAGE_KEY,{});
+    readSavedNames(GM_getValue(USER_NAMES_STORAGE_KEY,{}));
+    for(const id of new Set([...Object.keys(followedUsers),...Object.keys(blockedUsers)])){
+      if(tracksName(id) && !knownUserNames.has(id))rememberName(id,users?.[id]);
+    }
   }catch(error){
     console.error("フォロー情報を読み込めませんでした。",error);
   }
@@ -6962,13 +7195,20 @@ async function initialize() {
     applyChatReactionVisibility();
   });
 
+  GM_addValueChangeListener(USER_NAMES_STORAGE_KEY,(_key,_oldValue,names,remote)=>{
+    if(!remote)return;
+    readSavedNames(names);
+    if(userListsPanel&&!userListsPanel.hidden)renderUserLists();
+  });
   GM_addValueChangeListener(STORAGE_KEY,(_key,_oldValue,newValue)=>{
     followedUsers=normalizeStoredUsers(newValue);
+    for(const id of Object.keys(followedUsers))if(tracksName(id))syncUserName(id);
     refreshAllUsers();
   });
 
   GM_addValueChangeListener(BLOCKED_STORAGE_KEY,(_key,_oldValue,newValue)=>{
     blockedUsers=normalizeBlockedUsers(newValue);
+    for(const id of Object.keys(blockedUsers))syncUserName(id);
     refreshAllUsers();
   });
 
@@ -8105,7 +8345,8 @@ GM_addStyle(`
     const status = element('p','開くとこの譜面の記録を検索します。','tt-ghost-status');
     status.setAttribute('role','status');
     controls.append(source,choices,refresh,more,off); panel.append(summary,controls,status);
-    const hud=element('aside',null,'tt-ghost-hud'),badge=element('strong','リプレイ対戦'),scoreLine=element('div');
+    // 対戦画面ではサイトの「section > aside + div」が直後のお題を中央寄せする。
+    const hud=element(battle?'div':'aside',null,'tt-ghost-hud'),badge=element('strong','リプレイ対戦'),scoreLine=element('div');
     const main=element('div'), sub=element('div');
     const targets={};
     for(const [key,role,parent] of [['typedText','typed',main],['currentChar','current',main],['untypedText','untyped',main],['typedSub','typed',sub],['untypedSub','untyped',sub]]){
@@ -8523,6 +8764,10 @@ GM_addStyle(`
     :is([data-controller~="bt-play"],[data-controller~="battle-play"]) .battle-score-row > .battle-score-miss {grid-column:7;text-align:right;}
     `:''}
     [data-tt-stage-board] .battle-score-input-row {min-width:0;flex-wrap:nowrap !important;}
+    :is([data-controller~="bt-play"],[data-controller~="battle-play"])
+      :is([data-bt-play-target~="typingMain"],[data-battle-play-target~="typingMain"],.battle-typing-ui > .typing-main,.battle-typing-ui > .typing-sub,.tt-bp-kana-line) {
+      text-align:left!important;justify-content:flex-start!important;column-gap:0!important;margin-inline-start:0!important;
+    }
     [data-tt-stage-board] .battle-score-input-text {min-width:0;white-space:nowrap;overflow:hidden;}
     ${opt.noWrap || opt.stable?`
     :is([data-controller~="bt-play"],[data-controller~="battle-play"]) :is(.battle-typing-ui,:is([data-bt-play-target~="typingUi"],[data-battle-play-target~="typingUi"]),.progress-bars,.progress-bar-wrap,.tt-battle-ghost,.typing-next-lyric-wrap) {

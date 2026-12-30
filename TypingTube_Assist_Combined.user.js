@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TypingTube アシスト
 // @namespace    https://typing-tube.net/
-// @version      8.4.1
+// @version      8.4.2
 // @description  ユーザー識別カラー・フォロー、ブロックユーザー表示・コメントリアクション表示切替・ライブリアクション一括送信・過去ランキングから検索・拡張プレイリストの追加・プレイ中のフォーカス・tabキーでかな入力に切り替え・等幅フォント設定・リプレイ対戦・全体チャットの右側表示・ルーム設定プリセット・更新案内
 // @match        https://typing-tube.net/*
 // @match        https://www.typing-tube.net/*
@@ -28,15 +28,12 @@
   }
   document.__ttAssistHub=true;
   const TT_RELEASE = {
-    version: '8.4.1',
-    updatedAt: '2026/12/27 JST 11:11',
+    version: '8.4.2',
+    updatedAt: '2026/12/30 JST',
     changes: [
-      '対戦ルームのライブイベント広告を各項目の下に配置します。',
-      '招待リンクのコピーボタンをルーム名の右側に移しました。',
-      'ルーム内チャットの高さを初めから確保します。右下のドラッグや見出しのボタンで調整できます。',
-      '設定の「ロビー・ルーム」に「システムおすすめを隠す」を追加しました。初期設定では表示します。',
-      '対戦プレイ中のお題を左揃えに修正しました。',
-      'フォロー中・ブロック中の人の名前も一緒に記録するように修正しました。'
+      '選曲ツール内の「選曲範囲」に未分類曲とフォルダのチェック一覧が隠れる不具合を修正しました。',
+      '対戦ルームの「曲を検索」に「プレイ履歴」タブを追加しました。',
+      'プレイ履歴から「もっと読み込む」を追加しました。'
     ]
   };
   function installNotice(auto){
@@ -211,6 +208,7 @@
     category('playlist','プレイリスト','music-note-list','playlist');
     add('editor','専用タブのプレイリスト編集');
     add('roomList','対戦ルームの拡張プレイリスト');
+    add('roomPlayHistory','対戦ルームの「プレイ履歴」タブ',true,'自分のタイピング履歴を最近のプレイ順に表示します。',{requires:'roomList'});
     add('laterList','あとでプレイの拡張タブ');
     add('detail','曲ページからフォルダに保存');
     add('wide','ルームの曲検索ウィンドウを広げる',true,'',{requires:'roomList'});
@@ -288,6 +286,62 @@
     return api;
   })();
   const opt=TTA.current;
+  const HISTORY = '/my/play_history';
+  function localURL(href, base = location.href) {
+    if (!href) return null;
+    try {
+      const u = new URL(href, base);
+      return u.origin === location.origin && !u.username && !u.password ? u : null;
+    } catch { return null; }
+  }
+
+  function historyURL(movie, page) {
+    const u = new URL(HISTORY, location.origin);
+    if (movie) u.searchParams.set('movie_id', movie);
+    u.searchParams.set('tab', 'typing');
+    if (page) u.searchParams.set('page', page);
+    return u.href;
+  }
+
+  function nextHistory(doc, base, movie) {
+    const here = new URL(base);
+    const page = Number(here.searchParams.get('page') || 1);
+    const links = [...doc.querySelectorAll('a[rel~="next"],link[rel~="next"],.pagination a[href],nav.pagination-plate a[href],.pager a[href],a[href*="page="]')];
+    for (const a of links) {
+      const u = localURL(a.getAttribute('href'), base);
+      if (u?.pathname.replace(/\/$/,'') !== HISTORY || (!movie && u.searchParams.get('mode')) || u.searchParams.getAll('movie_id').some(v => v !== movie) ||
+          u.searchParams.getAll('tab').some(v => v !== 'typing')) continue;
+      const next = u.searchParams.get('page');
+      if (/^[1-9]\d*$/.test(next) && Number(next) === page + 1) return historyURL(movie, next);
+    }
+    return null;
+  }
+
+  async function readPlayResource(path, signal, json = false, post = false){
+    const headers = json ? {'X-Requested-With':'XMLHttpRequest',Accept:'application/json'} : {Accept:'text/html'};
+    if(post) headers['X-CSRF-Token'] = document.querySelector('meta[name="csrf-token"]')?.content || '';
+    const expected = new URL(path,location.origin);
+    const history = expected.pathname === HISTORY;
+    const r = await fetch(path,{...(history?{cache:'no-store'}:{}),method:post?'POST':'GET',headers,credentials:'same-origin',mode:'same-origin',signal});
+    if (!r.ok) {
+      if(r.status===401 || r.status===403) throw Error('ログイン状態またはリプレイの閲覧権限を確認してください。');
+      if(r.status===404 && post) throw Object.assign(Error('このリプレイは公開されていないか、保存されていません。'),{status:404});
+      throw Error('取得できませんでした（HTTP ' + r.status + '）。');
+    }
+    if (r.redirected || (history && r.url)) {
+      const landed = new URL(r.url,location.origin);
+      if (/login|sign_in|signup/i.test(landed.pathname)) throw Error('ログイン後に再読み込みしてください。');
+      if (history && (landed.origin !== location.origin || landed.pathname.replace(/\/$/,'') !== HISTORY ||
+          landed.searchParams.get('movie_id') !== expected.searchParams.get('movie_id') ||
+          (landed.searchParams.get('tab') || 'typing') !== 'typing' ||
+          (landed.searchParams.get('page') || '1') !== (expected.searchParams.get('page') || '1'))) {
+        throw Error('タイピング履歴を開けませんでした。ログイン状態を確認してください。');
+      }
+    }
+    if (json) return r.json();
+    return new DOMParser().parseFromString(await r.text(),'text/html');
+  }
+
   const battleGames=['bt-play','battle-play'];
   const soloGames=['tp-game','typing--game','typing-game'];
   const isBattle=id=>battleGames.includes(id);
@@ -1016,10 +1070,12 @@ footer{border-top:1px solid var(--line);background:#1c1c21}
         screen.append(pill('曲を検索'),pill('あとでプレイ'));
         if(on('roomList')){
           screen.append(pill('拡張プレイリスト'));
+          if(p.roomPlayHistory)screen.append(pill('プレイ履歴'));
           const tabs=card('選択'+(p.listSearch?'　検索':'')+(p.importList||p.addId||p.backup||p.restore?'　その他':''));
           if(p.random && p.randomOpen){
             const box=card('曲数  '+p.count+' 曲');
             if(p.propose)box.append(pill(p.auto?'自動で提案':'選曲のみ'));
+            box.append(node('small','','選曲範囲　☑ 未分類曲　☐ J-pop'));
             if(p.history)box.append(node('small','','直近の提案から '+p.gap+' 曲を除外'));
             if(p.drawn)box.append(node('small','','選曲結果　夜風のメロディー'));
             tabs.append(box);
@@ -2632,7 +2688,7 @@ void(async()=>{
     ['chat', 'ルーム内チャット', `.room-chat-section, ${TARGET('chatMessages')}`],
     ['start','ゲーム開始',START_BUTTON]
   ];
-  const ROOM_TABS = '.room-search-tabs,'+modernModal+' [role="group"]';
+  const ROOM_TABS = '.room-search-tabs,'+modernModal+' [role="group"]:has(> button[data-action*="#switchToSearch"])';
   const ROOM_SEARCH_OPENER = '.room-browse-songs-btn,[data-action*="bt-room#openSongSearch"]';
   const LATER_PANEL = '[data-play-later-target~="panel"],[data-pl-list-target~="panel"]';
   const LATER_LIST = '[data-play-later-target~="list"],[data-pl-list-target~="list"]';
@@ -2803,6 +2859,30 @@ void(async()=>{
     .tt-pl-panel .tt-pl-random-check input { flex: none; }
     .tt-pl-panel .tt-pl-random-count { display: inline-flex; gap: .35rem; align-items: center; }
     .tt-pl-panel .tt-pl-random-count input { box-sizing: border-box; width: 5.5rem; padding: .3rem; }
+    .tt-pl-modal[role="dialog"] .tt-pl-panel>.tt-pl-panel-content { max-height:none;overflow:visible;margin-top:0; }
+    .tt-pl-modal[role="dialog"] .tt-pl-panel [role="status"] { padding:0;text-align:start;margin:0; }
+    .tt-pl-panel .tt-pl-random-sources { display:grid;grid-template-columns:minmax(0,1fr);gap:.36rem;min-width:0; }
+    .tt-pl-panel .tt-pl-source-caption { font-size:.9em; }
+    .tt-pl-panel .tt-pl-source-list { display:block;min-width:0;max-height:clamp(8rem,23dvh,16rem);overflow:auto;overscroll-behavior-y:contain;border:1px solid var(--tt-pl-line);border-radius:.45rem;scrollbar-gutter:stable; }
+    .tt-pl-panel .tt-pl-source-list .tt-pl-folder-row { box-sizing:border-box;min-height:2.35rem;padding:.18rem .5rem;gap:.35rem; }
+    .tt-pl-panel .tt-pl-source-list .tt-pl-folder-row:last-child { border-bottom:0; }
+    .tt-pl-panel .tt-pl-source-list .tt-pl-folder-row:has(input:checked) { background:var(--tt-pl-fill); }
+    .tt-pl-panel .tt-pl-source-list .tt-pl-btn { font-size:.84em;padding:.18rem .48rem; }
+    .tt-pl-panel .tt-pl-random-panel label.tt-pl-random-check { display:flex;align-items:center;margin:0;min-height:1.9rem;gap:.45rem;min-width:0;cursor:pointer;color:inherit; }
+    .tt-pl-panel .tt-pl-source-list label.tt-pl-random-check { flex:1; }
+    .tt-pl-panel .tt-pl-random-panel label.tt-pl-random-check>input[type="checkbox"] { display:inline-block;appearance:auto;width:1.05rem;height:1.05rem;visibility:visible;opacity:1;flex:none;margin:0;padding:0;position:static;cursor:pointer;accent-color:var(--accent,#ed8135); }
+    .tt-pl-panel .tt-pl-random-panel label.tt-pl-random-check>input:focus-visible { outline:2px solid var(--accent,#ed8135);outline-offset:2px; }
+    .tt-pl-panel .tt-pl-random-check>span { min-width:0;overflow-wrap:anywhere; }
+    .tt-pl-modal .tt-pl-played { min-width:0; }
+    .tt-pl-modal .tt-pl-played .tt-pl-list { display:block;max-height:min(60dvh,38rem);overscroll-behavior-y:contain; }
+    .tt-pl-modal .tt-pl-played .tt-pl-toolbar>strong { margin-inline-end:auto;font-size:.94em; }
+    .tt-pl-modal .tt-pl-played .tt-pl-when { display:block;color:var(--accent,#ed8135);font-size:.82em;font-variant-numeric:tabular-nums; }
+    .tt-pl-modal .tt-pl-played .tt-pl-status { overflow-wrap:anywhere; }
+    .tt-pl-modal .tt-pl-played .tt-pl-more-pages { justify-self:center; }
+    .tt-pl-modal .tt-pl-played .tt-pl-btn:enabled:hover { background:var(--tt-pl-fill); }
+    @media(max-width:650px) {
+      .tt-pl-modal [data-tt-song-tabs]>button,.tt-pl-modal .room-search-tabs>.room-search-tab { flex:1 1 46%;font-size:.84rem;padding:.5rem .2rem; }
+    }
     .tt-pl-panel .tt-pl-history-actions { display: flex; align-items: stretch; gap: .35rem; }
     .tt-pl-panel .tt-pl-history-actions .tt-pl-btn { line-height: 1.3; font-size: .85em; padding: .32rem .45rem; }
     .tt-pl-panel .tt-pl-history-list { max-height: 8rem; overflow: auto; margin-block: .2rem; overflow-wrap: anywhere; }
@@ -3088,7 +3168,8 @@ void(async()=>{
   }
 
   function say(ctx, message) {
-    ctx.status.textContent = message;
+    const status = ctx.played && !ctx.played.panel.hidden ? ctx.played.status : ctx.status;
+    status.textContent = message;
   }
 
   function report(ctx, error) {
@@ -3821,7 +3902,9 @@ void(async()=>{
 
   function syncProposalButtons(ctx, id) {
     const selector = id ? `[data-tt-pl-propose="${id}"]` : '[data-tt-pl-propose]';
-    for (const target of ctx.panel.querySelectorAll(selector)) paintProposalButton(ctx, target, target.getAttribute('data-tt-pl-propose'));
+    for (const panel of [ctx.panel,ctx.played?.panel]) {
+      if (panel) for (const target of panel.querySelectorAll(selector)) paintProposalButton(ctx, target, target.getAttribute('data-tt-pl-propose'));
+    }
   }
 
   async function proposeSong(ctx, song, batch) {
@@ -4248,7 +4331,13 @@ void(async()=>{
     const panel = el('section', 'tt-pl-random-panel');
     panel.setAttribute('aria-label', 'ランダム選曲');
     const options = el('div', 'tt-pl-random-options');
-    const choices = el('div', 'tt-pl-toolbar');
+    const sources = el('div', 'tt-pl-random-sources');
+    const sourceList = el('div', 'tt-pl-source-list');
+    const caption = el('strong','tt-pl-source-caption','選曲範囲');
+    caption.id = ctx.uid+'-sources';
+    sourceList.setAttribute('role','region');
+    sourceList.setAttribute('aria-labelledby',caption.id);
+    sources.append(caption,sourceList);
     const checks = [];
     function choice(label, checked, update) {
       const node = checkbox(label, checked, act(ctx, on => { if (!ctx.randomBatch) update(on); }));
@@ -4259,14 +4348,19 @@ void(async()=>{
       return node;
     }
     function sourceLabel(id, label) {
-      return choice(label, state.selected.has(id), on => {
+      const check = choice(label, state.selected.has(id), on => {
         if (on) state.selected.add(id); else state.selected.delete(id);
         rememberRandomSources(state);
         refreshSources();
       });
+      check.querySelector('input').setAttribute('data-tt-random-source', id);
+      return check;
     }
-    choices.append(sourceLabel(ctx.folder, ctx.folder === ROOT ? '未分類曲' : '今開いているフォルダの曲'));
-    if (folders.length) choices.append(choice('選択したフォルダ内のフォルダも選択する', state.nested, on => {
+    const direct = el('div','tt-pl-folder-row');
+    direct.append(sourceLabel(ctx.folder, ctx.folder === ROOT ? '未分類曲' : '今開いているフォルダの曲'));
+    sourceList.append(direct);
+    for (const f of folders) sourceList.append(folderRow(f, id => openFolder(ctx, id), sourceLabel(f.id, f.name)));
+    if (folders.length) sources.append(choice('選択したフォルダ内のフォルダも選択する', state.nested, on => {
       state.nested = on;
       rememberRandomSetting('nested', on);
       refreshSources();
@@ -4416,17 +4510,15 @@ void(async()=>{
       say(ctx, '');
       state.syncHistory();
     }
-    options.append(controls, el('p', 'tt-pl-note', ctx.roomId && opt.propose ? '曲数欄でEnterで選曲。「自動で提案」がオンなら続けて対戦ルームに送信します。' : '曲数欄でEnterで選曲'),
-      el('p', 'tt-pl-note', folders.length ? 'このフォルダの曲や、下の一覧でチェックしたフォルダから選びます。' :
-      'チェックしたフォルダから指定した曲数をランダムに選びます。'), choices);
+    options.append(controls, sources, status, result,
+      el('p', 'tt-pl-note', ctx.roomId && opt.propose ? '曲数欄でEnterで選曲。「自動で提案」がオンなら続けて対戦ルームに送信します。' : '曲数欄でEnterで選曲'));
     if(opt.history)options.append(settings,
       el('p', 'tt-pl-note', 'ランダム選曲の候補から直近の提案を除外する曲数を指定します。0で無効。'), historyActions, historyList);
-    options.append(status,result);
     panel.append(options);
     if(opt.drawn)panel.append(preview);
     state.syncHistory();
     state.syncResult();
-    return { panel, sourceLabel };
+    return panel;
   }
 
   function renderBrowse(ctx, db) {
@@ -4456,22 +4548,20 @@ void(async()=>{
     const childFolders = children(db, ctx.folder);
     const random = opt.random && ctx.randomVisible ? renderRandom(ctx, db, childFolders) : null;
     if (random) {
-      random.panel.id = `${ctx.uid}-random`;
-      toggle.setAttribute('aria-controls', random.panel.id);
-      ctx.content.append(random.panel);
+      random.id = `${ctx.uid}-random`;
+      toggle.setAttribute('aria-controls', random.id);
+      ctx.content.append(random);
     }
     const list = el('div', 'tt-pl-list');
-    if (childFolders.length) {
-      const sub = el('div');
-      sub.setAttribute('role', 'group');
-      sub.setAttribute('aria-label', 'この場所のフォルダ');
-      for (const f of childFolders) sub.append(folderRow(f, open, random?.sourceLabel(f.id, f.name)));
+    if (!random && childFolders.length) {
+      const sub = el('div','tt-pl-browse-folders');
+      for (const f of childFolders) sub.append(folderRow(f, open));
       list.append(sub);
     }
     const stored = db.songs.filter(s => folder ? s.folders.includes(folder.id) : s.folders.length === 0)
       .sort((a, b) => b.savedAt - a.savedAt || a.title.localeCompare(b.title, 'ja'));
     if (!stored.length) {
-      if (childFolders.length) ctx.content.append(list);
+      if (list.childElementCount) ctx.content.append(list);
       ctx.content.append(el('p', 'tt-pl-note', folder ? 'このフォルダに登録された譜面はありません。' : '未分類の譜面はありません'));
       return;
     }
@@ -4657,7 +4747,7 @@ void(async()=>{
       if (!ctx.host.hidden && !ctx.host.classList.contains('is-hidden')) stopRandomBatch(ctx);
       stopSearch(ctx);
     }
-    if (ctx.kind === 'room') ctx.host.toggleAttribute('data-tt-pl-room-open', show);
+    if (ctx.kind === 'room') ctx.host.toggleAttribute('data-tt-pl-room-open', show || ctx.played?.panel.hidden === false);
     ctx.panel.hidden = !show;
     ctx.tab.setAttribute('aria-pressed', String(show));
     if (show && !ctx.rendered) {
@@ -4676,6 +4766,162 @@ void(async()=>{
     });
   }
 
+  function playedAt(row) {
+    const stamp = row.querySelector('time[datetime],.ph-date,[data-played-at],:scope > div:nth-child(4) > span');
+    const raw = stamp?.getAttribute('datetime') || stamp?.getAttribute('data-played-at') || stamp?.textContent || row.textContent;
+    const match = raw.match(/(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?/);
+    if (!match) return {time:0,when:''};
+    const [,y,m,d,h='00',min='00',sec='00'] = match;
+    const zoned = /T\d{2}:\d{2}.*(?:Z|[+-]\d\d:?\d\d)$/i.test(raw.trim()) && Date.parse(raw);
+    const time = zoned || Date.UTC(+y,+m-1,+d,+h-9,+min,+sec);
+    const when = new Date(time+32400000).toISOString().slice(0,match[4]?16:10).replace('T',' ');
+    return {time,when};
+  }
+
+  function playedEntries(doc, base) {
+    const entries = [];
+    const rows = doc.querySelectorAll('.play-history-row,.play-history-item,[data-controller~="delete-confirm"] > section > article,[data-play-history-id][data-movie-id]');
+    for (const row of rows) {
+      let id = movieId(row.getAttribute('data-movie-id'));
+      let title = '';
+      for (const a of row.querySelectorAll('a[href]')) {
+        const url = localURL(a.getAttribute('href'),base);
+        if (!url || (url.searchParams.get('tab') || 'typing') !== 'typing') continue;
+        const path = url.pathname.replace(/\/$/,'');
+        const key = movieId(path === HISTORY ? url.searchParams.get('movie_id') :
+          path.match(/^\/(?:movie\/show|play\/typing)\/(\d+)(?:\/replay\/\d+)?$/)?.[1]);
+        if (!key || (id && key !== id)) continue;
+        id = key;
+        if (!url.searchParams.has('replay') && !path.includes('/replay/') && a.title !== 'リプレイ') {
+          title = a.textContent.trim();
+          if (title) break;
+        }
+      }
+      if (!id) continue;
+      const image = row.querySelector('img');
+      const song = movie({ ...songInfo.get(id), id,
+        title: title || row.querySelector('.play-history-title')?.textContent || songInfo.get(id)?.title || image?.alt,
+        thumbnail_url: thumbUrl(image?.getAttribute('src')) || thumbUrl(image?.getAttribute('data-src')) || songInfo.get(id)?.thumbnail_url });
+      const score = row.querySelector('[title="スコア"]')?.textContent.trim().match(/\d+(?:\.\d+)?/)?.[0];
+      entries.push({song,score,...playedAt(row)});
+    }
+    if (!entries.length) {
+      if (doc.querySelector('input[type="password"],form[action*="/sign_in"]')) throw Error('ログイン後に再読み込みしてください。');
+      if (rows.length || !doc.querySelector('[data-controller~="delete-confirm"],.play-history-list,.play-history-empty,.play-history-container')) {
+        throw Error('プレイ履歴を読み取れませんでした。履歴ページを確認してください。');
+      }
+    }
+    return entries;
+  }
+
+  function makePlayedPanel(ctx, activate) {
+    const tab = button('プレイ履歴',activate,'room-search-tab tt-pl-tab tt-pl-played-tab');
+    const panel = el('section','tt-pl-panel tt-pl-played');
+    panel.id = ctx.uid+'-played';
+    panel.setAttribute('aria-label','プレイ履歴');
+    panel.setAttribute('data-tt-pl-room-panel','played');
+    tab.setAttribute('aria-controls',panel.id);
+    tab.setAttribute('aria-pressed','false');
+    panel.hidden = true;
+    const bar = el('div','tt-pl-toolbar');
+    const refresh = button('再読み込み',()=>load(false));
+    const count = el('span','tt-pl-note');
+    const status = el('p','tt-pl-note tt-pl-status');
+    status.setAttribute('role','status');
+    const info = el('p','tt-pl-note tt-pl-status');
+    info.setAttribute('aria-live','polite');
+    const list = el('div','tt-pl-list');
+    list.setAttribute('aria-label','最近のプレイ順');
+    const more = button('もっと読み込む',()=>load(true),'tt-pl-btn tt-pl-more-pages');
+    const historyLink = el('a','tt-pl-btn','履歴ページ');
+    historyLink.href = historyURL();
+    historyLink.target = '_blank';
+    historyLink.rel = 'noopener noreferrer';
+    bar.append(el('strong','','最近のプレイ順'),count,refresh,historyLink);
+    panel.append(bar,info,status,list,more);
+    let records = new Map(), next = null, pages = 0, request = null;
+
+    function update() {
+      const busy = !!request;
+      refresh.disabled = more.disabled = busy;
+      more.hidden = !next;
+      list.hidden = records.size === 0;
+      count.textContent = pages ? records.size+'曲（'+pages+'ページ分）' : '';
+      panel.setAttribute('aria-busy',String(busy));
+    }
+
+    function draw(reset) {
+      const top = reset ? 0 : list.scrollTop;
+      const sorted = [...records.values()].sort((a,b)=>b.time-a.time);
+      const rows = sorted.map(({song,score,when})=>{
+        const {row,info,actions} = songCard(song);
+        row.setAttribute('data-tt-played-id',song.id);
+        const stamp = [when,opt.meta && score && score+'点'].filter(Boolean).join('　');
+        if (stamp) info.prepend(el('span','tt-pl-when',stamp));
+        if (opt.propose && ctx.roomId) actions.prepend(proposalButton(ctx,song));
+        return row;
+      });
+      list.replaceChildren(...rows);
+      list.scrollTop = top;
+    }
+
+    async function load(append) {
+      if (request || panel.hidden || (append && !next)) return;
+      const url = append ? next : historyURL();
+      const pending = request = new AbortController();
+      const timeout = setTimeout(()=>pending.abort(),20000);
+      status.textContent = '';
+      info.textContent = 'プレイ履歴を読み込んでいます…';
+      update();
+      try {
+        requireRoom(ctx);
+        const doc = await readPlayResource(url,pending.signal);
+        if (pending !== request || !panel.isConnected || panel.hidden || roomIdFor(ctx.host) !== ctx.roomId) return;
+        const entries = playedEntries(doc,url);
+        const combined = append ? new Map(records) : new Map();
+        for (const item of entries) {
+          const old = combined.get(item.song.id);
+          if (!old || item.time > old.time) combined.set(item.song.id,item);
+        }
+        const previous = records.size;
+        records = combined;
+        next = nextHistory(doc,url);
+        pages = append ? pages+1 : 1;
+        draw(!append);
+        info.textContent = !records.size ? 'タイピングのプレイ履歴はありません。' :
+          append && previous === records.size ? 'このページに新しい譜面はありません。' :
+          '同じ譜面は最新のプレイのみ表示しています。';
+        if (!opt.propose) info.textContent += ' 提案するには「選曲・提案」で曲の提案をオンにしてください。';
+      } catch (error) {
+        if (pending !== request) return;
+        info.textContent = pending.signal.aborted ? '読み込みがタイムアウトしました。もう一度お試しください。' :
+          error?.message || 'プレイ履歴を読み込めませんでした。';
+      } finally {
+        clearTimeout(timeout);
+        if (pending === request) {request = null;update();}
+      }
+    }
+
+    function show(visible, reset = false) {
+      panel.hidden = !visible;
+      tab.classList.toggle('active',visible);
+      tab.setAttribute('aria-pressed',String(visible));
+      if (!visible) {
+        request?.abort();
+        request = null;
+        if (reset) {
+          records.clear();
+          pages = 0;
+          next = null;
+          list.replaceChildren();
+          status.textContent = info.textContent = '';
+        } else if (pages) info.textContent = '';
+        update();
+      } else if (!pages) load(false);
+    }
+    return {tab,panel,status,show};
+  }
+
   function mountRoom(tabs) {
     if (mounted.has(tabs)) return;
     const modern=tabs.closest(modernModal);
@@ -4688,7 +4934,7 @@ void(async()=>{
       tabs.closest('.tv-modal-body') || tabs.parentElement;
     if (!host) return;
     tabs.querySelectorAll('.tt-pl-tab').forEach(stale => stale.remove());
-    tabs.parentElement.querySelector(':scope > [data-tt-pl-room-panel]')?.remove();
+    tabs.parentElement.querySelectorAll(':scope > [data-tt-pl-room-panel]').forEach(stale => stale.remove());
     const ctx = panelContext('room', tabs, host);
     ctx.anchor = tabs;
     ctx.nativeTabs = [search, later];
@@ -4701,17 +4947,23 @@ void(async()=>{
       if(modern)b.setAttribute('aria-pressed',String(value));
       else b.classList.toggle('active',value);
     }
-    const activateExtension = (remember = true) => {
-      if (remember) rememberTab('room', 'outer', 'extended');
+    const activateExtension = (mode, remember = true) => {
+      if (host.hidden || host.classList.contains('is-hidden')) return;
+      const extended = mode === 'extended';
+      if (remember) rememberTab('room', 'outer', mode);
       ctx.previous = ctx.nativeTabs.find(selected) || ctx.previous;
       for (const b of ctx.nativeTabs) setSelected(b,false);
-      tab.classList.add('active');
-      if (ctx.rendered && ctx.panel.hidden && ctx.view === 'browse') redraw(ctx);
-      showPanel(ctx, true);
+      tab.classList.toggle('active',extended);
+      ctx.played?.show(!extended);
+      if (extended && ctx.rendered && ctx.panel.hidden && ctx.view === 'browse') redraw(ctx);
+      showPanel(ctx,extended);
     };
-    const tab = button('拡張プレイリスト', () => activateExtension(), 'room-search-tab tt-pl-tab');
+    const tab = button('拡張プレイリスト', () => activateExtension('extended'), 'room-search-tab tt-pl-tab');
     tab.setAttribute('aria-pressed', 'false');
+    ctx.panel.id = ctx.uid+'-playlist';
+    tab.setAttribute('aria-controls',ctx.panel.id);
     ctx.tab = tab;
+    if (opt.roomPlayHistory) ctx.played = makePlayedPanel(ctx,()=>activateExtension('played'));
     host.classList.add('tt-pl-modal');
     if(opt.wide)modalContent?.setAttribute('data-tt-pl-wide', '');
     if (later.parentElement === tabs) later.after(tab);
@@ -4721,33 +4973,38 @@ void(async()=>{
       tabs.parentElement.append(ctx.panel);
       tabs.setAttribute('data-tt-song-tabs','');
     }else tabs.after(ctx.panel);
+    if (ctx.played) {
+      tab.after(ctx.played.tab);
+      ctx.panel.after(ctx.played.panel);
+    }
     let wasOpen = false;
+    function leave(mode) {
+      if (mode) rememberTab('room', 'outer', mode);
+      tab.classList.remove('active');
+      ctx.played?.show(false,!mode);
+      showPanel(ctx,false);
+    }
     function updateVisibleTab() {
       if (host.hidden || host.classList.contains('is-hidden')) {
+        if (wasOpen) leave();
         wasOpen = false;
-        showPanel(ctx, false);
         return;
       }
-      if (!wasOpen) {
-        wasOpen = true;
-        ctx.proposedInWindow = new Set();
-        if (!ctx.randomBatch) say(ctx, '');
-        syncProposalButtons(ctx);
-        const saved = tabPreferences()['room:outer'];
-        if (saved === 'extended') { activateExtension(false); return; }
-        const native = saved === 'later' ? later : saved === 'search' ? search : null;
-        if (native && !selected(native)) { native.click(); return; }
+      if (wasOpen) return;
+      wasOpen = true;
+      ctx.proposedInWindow = new Set();
+      if (!ctx.randomBatch) say(ctx, '');
+      syncProposalButtons(ctx);
+      const saved = tabPreferences()['room:outer'];
+      if (saved === 'extended' || (saved === 'played' && ctx.played)) {
+        activateExtension(saved,false);
+        return;
       }
-      showPanel(ctx, tab.classList.contains('active'));
+      const native = saved === 'later' ? later : saved === 'search' ? search : null;
+      if (native && !selected(native)) native.click();
     }
     const listener = new MutationObserver(updateVisibleTab);
-    listener.observe(tab, { attributes: true, attributeFilter: ['class'] });
     listener.observe(host, { attributes: true, attributeFilter: ['class', 'hidden'] });
-    const leave = mode => {
-      rememberTab('room', 'outer', mode);
-      tab.classList.remove('active');
-      showPanel(ctx, false);
-    };
     const selectSearch = () => leave('search');
     const selectLater = () => leave('later');
     search.addEventListener('click', selectSearch);
@@ -4756,7 +5013,12 @@ void(async()=>{
       listener.disconnect();
       search.removeEventListener('click', selectSearch);
       later.removeEventListener('click', selectLater);
-      if (tab.classList.contains('active') && ctx.previous?.isConnected) setSelected(ctx.previous,true);
+      if ((!ctx.panel.hidden || ctx.played?.panel.hidden === false) && ctx.previous?.isConnected) setSelected(ctx.previous,true);
+      if (ctx.played) {
+        ctx.played.show(false,true);
+        ctx.played.tab.remove();
+        ctx.played.panel.remove();
+      }
       tabs.removeAttribute('data-tt-song-tabs');
       host.removeAttribute('data-tt-pl-room-open');
       host.classList.remove('tt-pl-modal');
@@ -4948,6 +5210,7 @@ void(async()=>{
           !ctx.tab.isConnected || !ctx.panel.isConnected ||
           (ctx.kind === 'detail' && (ctx.anchor !== anchor || ctx.song.id !== id)) ||
           (ctx.kind === 'room' && (roomIdFor(ctx.host) !== ctx.roomId ||
+            (ctx.played && (!ctx.key.contains(ctx.played.tab) || !ctx.host.contains(ctx.played.panel))) ||
             !ctx.key.contains(ctx.tab) || ctx.nativeTabs.some(tab => !ctx.key.contains(tab))))) remove(ctx);
     }
     for (const [root, layout] of roomLayouts) {
@@ -8040,7 +8303,6 @@ GM_addStyle(`
 
   const ids = soloGames;
   const rootSelector = ids.map(id => '[data-controller~="' + id + '"]').join(',');
-  const HISTORY = '/my/play_history';
   const replayAnchors = 'a[href*="/replay/"],a[href*="replay="]';
   const rankControls = replayAnchors + ',[data-movie-detail-ranking-id-param],[data-mv-page-ranking-id-param]';
   const modes = { roma: 'ローマ字', kana: 'かな', flick: 'フリック' };
@@ -8051,14 +8313,6 @@ GM_addStyle(`
   const delta = raw => (raw > 0 ? '+' : '') + format(raw);
   let state = null;
 
-  function localURL(href, base = location.href) {
-    if (!href) return null;
-    try {
-      const u = new URL(href, base);
-      return u.origin === location.origin && !u.username && !u.password ? u : null;
-    } catch { return null; }
-  }
-
   function replayLink(href, movie, base) {
     const u = localURL(href, base);
     if (!u) return '';
@@ -8066,14 +8320,6 @@ GM_addStyle(`
     if (direct) return direct[1] === movie ? direct[2] : '';
     if (u.pathname.replace(/\/$/, '') !== '/movie/show/' + movie) return '';
     return /^ranking:([1-9]\d*)$/.exec(u.searchParams.get('replay') || '')?.[1] || '';
-  }
-
-  function historyURL(movie, page) {
-    const u = new URL(HISTORY, location.origin);
-    u.searchParams.set('movie_id', movie);
-    u.searchParams.set('tab', 'typing');
-    if (page) u.searchParams.set('page', page);
-    return u.href;
   }
 
   function numberIn(value) {
@@ -8159,20 +8405,6 @@ GM_addStyle(`
       item.label=labelFor(item);result.set(id,item);
     }
     return [...result.values()];
-  }
-
-  function nextHistory(doc, base, movie) {
-    const here = new URL(base);
-    const page = Number(here.searchParams.get('page') || 1);
-    const links = [...doc.querySelectorAll('a[rel~="next"],link[rel~="next"],.pagination a[href],nav.pagination-plate a[href],.pager a[href],a[href*="page="]')];
-    for (const a of links) {
-      const u = localURL(a.getAttribute('href'), base);
-      if (u?.pathname !== HISTORY || u.searchParams.getAll('movie_id').some(v => v !== movie) ||
-          u.searchParams.getAll('tab').some(v => v !== 'typing')) continue;
-      const next = positive(u.searchParams.get('page'));
-      if (next && Number(next) === page + 1) return historyURL(movie, next);
-    }
-    return null;
   }
 
   function detailEntries(doc, movie) {
@@ -8392,7 +8624,7 @@ GM_addStyle(`
         while(queue.length&&!req.signal.aborted){
           const item=queue.shift();
           try{
-            const data=await read('/api/ranking/'+item.id+'/typing_log',req.signal,true,true);
+            const data=await readPlayResource('/api/ranking/'+item.id+'/typing_log',req.signal,true,true);
             if(req.signal.aborted||ctx.dead)return;
             const track=timeline(data,movie);enrich(item,track);summaries.set(item.id,{...item.stats});msg(item.option,item.label);
           }catch{}
@@ -8424,26 +8656,6 @@ GM_addStyle(`
         group.append(option);
       }
     }
-    async function read(path, signal, json = false, post = false){
-      const headers = json ? {'X-Requested-With':'XMLHttpRequest',Accept:'application/json'} : {Accept:'text/html'};
-      if(post) headers['X-CSRF-Token'] = document.querySelector('meta[name="csrf-token"]')?.content || '';
-      const r = await fetch(path,{method:post?'POST':'GET',headers,credentials:'same-origin',mode:'same-origin',signal});
-      if (!r.ok) {
-        if(r.status===401 || r.status===403) throw Error('ログイン状態またはリプレイの閲覧権限を確認してください。');
-        if(r.status===404 && post) throw Object.assign(Error('このリプレイは公開されていないか、保存されていません。'),{status:404});
-        throw Error('取得できませんでした（HTTP ' + r.status + '）。');
-      }
-      if (r.redirected) {
-        const landed = new URL(r.url);
-        if (/login|sign_in|signup/i.test(landed.pathname)) throw Error('ログイン後に再読み込みしてください。');
-        if (new URL(path,location.origin).pathname===HISTORY && (landed.pathname!==HISTORY ||
-            landed.searchParams.get('movie_id')!==movie || landed.searchParams.get('tab')!=='typing')) {
-          throw Error('タイピング履歴を開けませんでした。ログイン状態を確認してください。');
-        }
-      }
-      if (json) return r.json();
-      return new DOMParser().parseFromString(await r.text(),'text/html');
-    }
     async function list(append=false){
       metadataRequest?.abort();cancelList(); const req = listRequest = new AbortController();
       if(!append) {
@@ -8454,7 +8666,7 @@ GM_addStyle(`
       try {
         if(source.value==='mine'){
           if(next && !visited.has(next)) {
-            const url = next; const doc = await read(url,req.signal);
+            const url = next; const doc = await readPlayResource(url,req.signal);
             if(req.signal.aborted || ctx.dead) return;
             visited.add(url); const found = historyEntries(doc,movie,url);
             next = nextHistory(doc,url,movie); if(visited.has(next)) next=null;
@@ -8463,7 +8675,7 @@ GM_addStyle(`
           msg(status,'履歴を' + visited.size + 'ページ確認：この譜面のリプレイ ' + items.size + '件。' +
             (next?' 続けて検索 : [次の履歴を表示]':!items.size?' 再生リンクのある記録のみ有効です。':''));
         } else {
-          next=null; const doc = await read('/movie/show/'+movie,req.signal);
+          next=null; const doc = await readPlayResource('/movie/show/'+movie,req.signal);
           if(req.signal.aborted || ctx.dead) return;
           add(detailEntries(doc,movie));
           msg(status,items.size?'入力方式別の上位'+TTA.current.top+'位から、再生できる記録を表示しています。':'再生可能な記録が見つかりませんでした');
@@ -8482,7 +8694,7 @@ GM_addStyle(`
       choices.value=item.id; pending=item; const req = logRequest = new AbortController();
       msg(status,'打鍵ログを読み込んでいます…');buttons();
       try {
-        const payload=await read('/api/ranking/'+item.id+'/typing_log',req.signal,true,true);
+        const payload=await readPlayResource('/api/ranking/'+item.id+'/typing_log',req.signal,true,true);
         if(req.signal.aborted || ctx.dead) return;
         const track=timeline(payload,movie);
         const c=controller();if(!c) throw Error('プレイヤーに接続できません。読み込み用スクリプトの @grant unsafeWindow を確認して、ページを再読み込みしてください。');
@@ -8519,7 +8731,7 @@ GM_addStyle(`
         let url=historyURL(movie), page=0, attempts=0;
         const tried=new Set();
         while(url && page++<5 && active()){
-          const doc=await read(url,req.signal);
+          const doc=await readPlayResource(url,req.signal);
           if(!active())return;
           const records=historyEntries(doc,movie,url);
           const date=item=>Date.parse((item.stats.when||'').replace(' ','T'));
@@ -8529,7 +8741,7 @@ GM_addStyle(`
             tried.add(item.id);
             let track;
             try{
-              const payload=await read('/api/ranking/'+item.id+'/typing_log',req.signal,true,true);
+              const payload=await readPlayResource('/api/ranking/'+item.id+'/typing_log',req.signal,true,true);
               if(!active())return;
               track=timeline(payload,movie);
               if(track.meta.user_id!=null && positive(c.currentUserValue) && String(track.meta.user_id)!==String(c.currentUserValue))throw Error('自分の記録を確認できません。');
